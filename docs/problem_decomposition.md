@@ -1,0 +1,171 @@
+# Problem Decomposition (Top-down-Entwurf)
+
+> **Status:** Entwurf (Prompt 003), wartet auf Review durch den Benutzer.
+> Grundlage: [`requirements.md`](requirements.md),
+> [`open_questions.md`](open_questions.md), Architekturvorgaben aus Prompt 003.
+
+## Vorgehen
+
+Die Zerlegung folgt dem Kurs (KURS Kap. 6): **Entwurf top-down, Implementierung
+bottom-up**. Das Gesamtproblem wird so lange in Teilprobleme zerlegt, bis
+jedes Blatt eine kleine, klar definierte Funktion ist (Richtwert 10–20 Zeilen).
+Diese Funktion lässt sich isoliert mit Doctests prüfen.
+
+Regeln für die Zerlegung:
+
+1. Jedes Teilproblem hat **eine** Verantwortung (SRP).
+2. Die Abhängigkeiten zeigen nur **nach unten** im Baum bzw. nach innen
+   zum Model. Geschwister-Teilprobleme hängen nur über klar definierte
+   Datentypen voneinander ab.
+3. Blätter des Models sind **reine Funktionen**: kein I/O, keine Uhrzeit,
+   kein Zufall. Damit sind sie deterministisch testbar.
+4. Werte, die von offenen Fragen abhängen, sind **Parameter** (Robot-Profil,
+   Sensorkennlinie, Konfiguration) und keine Konstanten im Code.
+
+Legende: `→ REQ` = abgedeckte Anforderungen, `⚑ OQ` = abhängig von einer
+offenen Frage, `ƒ` = Blattfunktion (Doctest-Pflicht).
+
+## Ebene 0 – Gesamtproblem
+
+```text
+RobiEmu: Bestehende Robi-Steuerprogramme ohne realen Robi testen
+├── 1  Model       – den Robi und seine Umgebung simulieren
+├── 2  Controller  – das Model von aussen steuern (TCP + Web)
+├── 3  View        – Zustand im Browser darstellen und Eingaben erfassen
+└── 4  Runtime     – alles zusammensetzen, Echtzeit-Takt, Start
+```
+
+## Ebene 1–3 – Baum
+
+```text
+RobiEmu
+│
+├── 1 Model (robiemu.model)  ─────────────────────────── reines Python, keine Frameworks
+│   ├── 1.1 Geometrie (geometry)                                  → ENV-03, SEN-05
+│   │   ├── ƒ Vektor-Arithmetik: add, sub, scale, length, rotate
+│   │   ├── ƒ Pose transformieren: local_to_world(pose, point)
+│   │   ├── ƒ Strahl ∩ Strecke: ray_segment_distance(origin, dir, a, b)
+│   │   ├── ƒ Strahl ∩ Kreis: ray_circle_distance(origin, dir, center, r)
+│   │   ├── ƒ Punkt in Polygon / Kreis: contains(shape, point)
+│   │   └── ƒ Kreis ∩ Form: circle_intersects(shape, center, r)
+│   │
+│   ├── 1.2 Umgebung (environment)                               → ENV-01..07
+│   │   ├── 1.2.1 Formen: Circle, Polygon, Rect (→ Polygon)
+│   │   ├── 1.2.2 Hindernis: Obstacle(id, shape, color=lila)
+│   │   ├── 1.2.3 Bodenmarkierung: FloorMarking(id, shape, color, z-Reihenfolge)
+│   │   ├── 1.2.4 Spielfeld: Arena(width, height) → Randwände als Hindernisse
+│   │   ├── 1.2.5 Szene: Scene(arena, obstacles, markings, robot_start)
+│   │   │   ├── ƒ floor_color_at(scene, point)
+│   │   │   ├── ƒ obstacle_edges / obstacle_shapes (für Raycasts)
+│   │   │   └── ƒ move / rotate / remove object (by id)
+│   │   └── 1.2.6 Szenen-Persistenz (scene_io): ƒ scene_from_dict / scene_to_dict  → ENV-09 (O)
+│   │
+│   ├── 1.3 Roboter (robot)                                      → MOT-01, SEN-03, LED-01, ENC-01
+│   │   ├── 1.3.1 RobotProfile (Daten): Masse, Radabstand, Raddurchmesser,
+│   │   │         max. Geschwindigkeit, Sensor-Montagepunkte, Kennlinien    ⚑ W-01, W-07, OQ-06
+│   │   ├── 1.3.2 RobotState: Pose, Radgeschwindigkeiten, Encoder, LEDs
+│   │   ├── ƒ clamp_speed(speed)                                  → MOT-06  ⚑ OQ-07
+│   │   ├── ƒ drive / turn / set_left / set_right / stop → neue Radgeschwindigkeiten  → MOT-02..05
+│   │   └── ƒ set_pattern_led(leds, r, c, value)                  → LED-01, LED-02
+│   │
+│   ├── 1.4 Kinematik (kinematics)                               → MOT-07..11
+│   │   ├── ƒ speed_to_mm_per_s(speed, profile)                   ⚑ OQ-06
+│   │   ├── ƒ differential_drive_step(pose, v_l, v_r, wheel_base, dt) → Pose
+│   │   └── ƒ encoder_ticks(distance_mm, wheel_diameter, ticks_per_rev)  → ENC-01
+│   │
+│   ├── 1.5 Kollision (collision)                                → ENV-07  ⚑ OQ-09
+│   │   ├── ƒ robot_collides(pose, radius, scene) → bool
+│   │   └── ƒ resolve_motion(old_pose, new_pose, …) → zulässige Pose (blockieren)
+│   │
+│   ├── 1.6 Sensoren (sensors)                                   → SEN-01..10
+│   │   ├── 1.6.1 Distanzsensor
+│   │   │   ├── ƒ sensor_ray(pose, mount) → (origin, direction)
+│   │   │   ├── ƒ nearest_hit(origin, direction, scene, max_range) → Distanz | None
+│   │   │   └── ƒ distance_to_value(distance, characteristic) → int   ⚑ W-02, OQ-04
+│   │   ├── 1.6.2 Bodensensor
+│   │   │   ├── ƒ sensor_point(pose, mount) → Punkt
+│   │   │   ├── ƒ color_to_brightness(color) → 0..1
+│   │   │   └── ƒ brightness_to_value(brightness, characteristic) → int ⚑ W-03, OQ-05
+│   │   └── ƒ read_all_sensors(state, profile, scene) → list[int]  (Reihenfolge = Index)
+│   │
+│   └── 1.7 Simulation (simulation) – Fassade, einziger Einstieg für Controller
+│       ├── ƒ step(dt): Kinematik → Kollision → Encoder
+│       ├── Befehle: drive, turn, set_wheel_speeds, stop, set_pattern_led
+│       ├── Abfragen: sensor_values(), snapshot()
+│       ├── Szenen-Bearbeitung: move_object, rotate_object, remove_object, reset
+│       └── Steuerstatus: connection_state (idle / in use), paused (beim Ziehen)
+│
+├── 2 Controller (robiemu.controller)
+│   ├── 2.1 Befehlsschicht (commands) – gemeinsam für TCP und Web (DRY)
+│   │   ├── Command-Datentypen: Drive, Turn, SetLeft, SetRight, Stop, GetSensors, SetLed, …
+│   │   └── ƒ execute(command, simulation) → Ergebnis (None | list[int])
+│   │
+│   ├── 2.2 TCP Controller (controller.tcp)                      → COM-01..13, KOMP-*
+│   │   ├── 2.2.1 Zeilenpuffer: ƒ split_lines(buffer, data) → (lines, rest)   → COM-07
+│   │   ├── 2.2.2 Protokoll-Parser: ƒ parse_request(line) → Command | ProtocolError
+│   │   │         ├── ƒ parse_int (tolerant: "50.0" → 50)          ⚑ OQ-12
+│   │   │         └── ƒ parse_led_value ("True"/"false"/int)      → LED-02, W-05
+│   │   ├── 2.2.3 Antwort-Formatierung: ƒ format_response(result) → "...\r\n"  → COM-03/04/06
+│   │   └── 2.2.4 Sitzungsverwaltung (asyncio)
+│   │       ├── genau eine Verbindung, weitere abweisen             ⚑ OQ-14
+│   │       ├── Inaktivitäts-Timeout                                ⚑ OQ-15
+│   │       └── beim Trennen: stop + Status idle                     ⚑ OQ-15
+│   │
+│   └── 2.3 Web Controller (controller.web)
+│       ├── 2.3.1 HTTP: statische View ausliefern (index.html, js, css)
+│       ├── 2.3.2 WebSocket-Nachrichten
+│       │   ├── ƒ parse_client_message(json) → Command | UiAction | Fehler
+│       │   └── ƒ snapshot_to_json(snapshot) → dict
+│       ├── 2.3.3 Manuelle Steuerung → Commands (gleiche Befehlsschicht)  ⚑ OQ-25
+│       └── 2.3.4 Szenen-Aktionen: verschieben, drehen, entfernen, reset, Szene laden
+│
+├── 3 View (robiemu/view/static) – Browser, keine Physik
+│   ├── 3.1 Verbindung: WebSocket öffnen, Snapshots empfangen, Aktionen senden
+│   ├── 3.2 Darstellung (SVG): Spielfeld, Markierungen (grün), Hindernisse (lila),
+│   │        Robi (Pose, Räder, Sensoren, Sensorstrahlen), Spur      → UI-01, UI-02, UI-08, UI-09
+│   ├── 3.3 Panels: Sensorwert-Tabelle, Pattern-LEDs, Status-LEDs, Verbindung/Port,
+│   │        Radgeschwindigkeiten, Encoder                            → UI-03, UI-04, UI-07, UI-10
+│   └── 3.4 Interaktion: Ziehen/Drehen/Entfernen, manuelle Steuerung, Reset → UI-05, UI-06
+│
+└── 4 Runtime / Komposition (robiemu.app, robiemu.config, __main__)
+    ├── 4.1 Konfiguration laden (Port, Takt, Profil, Startszene)     → COM-12, MOT-12
+    ├── 4.2 Echtzeit-Simulationsschleife (fester Zeitschritt)        → ENV-08, NFR-03
+    ├── 4.3 Snapshot-Broadcast an alle Browser (~30 Hz)
+    └── 4.4 Start: FastAPI + TCP-Server in **einer** asyncio-Event-Loop  → NFR-02, KOMP-05
+```
+
+## Unabhängigkeit der Teilprobleme
+
+| Teilproblem | hängt ab von | testbar ohne |
+|-------------|--------------|--------------|
+| 1.1 Geometrie | – | alles andere |
+| 1.2 Umgebung | 1.1 | Robot, Controller, View |
+| 1.3 Roboter | – (nur Datentypen) | Umgebung, Geometrie |
+| 1.4 Kinematik | 1.1 (Pose) | Umgebung, Sensoren |
+| 1.5 Kollision | 1.1, 1.2 | Sensoren, Controller |
+| 1.6 Sensoren | 1.1, 1.2, 1.3 | Kinematik, Controller |
+| 1.7 Simulation | 1.2–1.6 | Netzwerk, Browser, Echtzeit |
+| 2.1 Befehlsschicht | 1.7 (Schnittstelle) | Netzwerk |
+| 2.2.1–2.2.3 Protokoll | 2.1 (Datentypen) | Socket, Simulation |
+| 2.2.4 TCP-Sitzung | 2.1, 2.2.1–3 | Browser |
+| 2.3 Web Controller | 2.1, 1.7 | TCP |
+| 3 View | nur JSON-Vertrag (Snapshot, Aktionen) | Python-Code |
+| 4 Runtime | alles | – (Integrationsebene) |
+
+Die Blätter in 1.x und 2.2.1–2.2.3 sind reine Funktionen. Sie werden mit
+Doctests (TST-01) entwickelt und brauchen weder Netzwerk noch Browser noch
+Echtzeit.
+
+## Rückverfolgbarkeit (Auszug)
+
+| Anforderung | Teilproblem |
+|-------------|-------------|
+| GEN-03, COM-05 | 2.1, 2.2.2 |
+| COM-06, W-01 | 1.3.1 (Profil bestimmt Sensoranzahl), 2.2.3 |
+| COM-08 (immer antworten) | 2.2.2 (ProtocolError → leere Zeile), 2.2.4 |
+| ENV-01, ENV-02 | 1.2.2, 1.2.3, 3.2 |
+| ENV-06 (Hindernis entfernen) | 1.2.5, 2.3.4, 3.4 |
+| ENV-08, NFR-03 (Echtzeit) | 4.2 |
+| KOMP-05, NFR-02 (Last) | 4.4, 2.2.4 |
+| SEN-09, UI-03 | 1.7 `snapshot`, 3.3 |
+| TST-01 | alle ƒ-Blätter |

@@ -1,0 +1,217 @@
+# Architekturentscheidungen (ADR)
+
+> Format je Entscheidung: Kontext · Entscheidung · Begründung · Alternativen ·
+> Konsequenzen.
+> **Status:** `festgelegt (Prompt NNN)` = vom Benutzer vorgegeben ·
+> `vorgeschlagen` = Vorschlag der KI, wartet auf Review.
+
+| ADR | Titel | Status |
+|-----|-------|--------|
+| ADR-01 | MVC als lokal gehostete Webapp | festgelegt (Prompt 003) |
+| ADR-02 | FastAPI + uvicorn, eine asyncio-Event-Loop ohne Threads | Teil festgelegt, Teil vorgeschlagen |
+| ADR-03 | TCP-Server mit `asyncio.start_server` in derselben Loop | vorgeschlagen |
+| ADR-04 | Echtzeit-Simulation mit festem Zeitschritt | vorgeschlagen |
+| ADR-05 | Model ohne Framework-Abhängigkeiten, Uhr von aussen | festgelegt (Prompt 003) / Umsetzung vorgeschlagen |
+| ADR-06 | Gemeinsame Befehlsschicht für beide Controller | vorgeschlagen |
+| ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen |
+| ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
+| ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen |
+| ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
+| ADR-11 | Kollision mit Kreis als Robi-Footprint | vorgeschlagen |
+| ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
+| ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
+| ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
+
+---
+
+## ADR-01 – MVC als lokal gehostete Webapp
+
+- **Kontext:** GEN-01 verlangt eine grafische Python-Anwendung. Es braucht
+  zwei Steuerwege: Steuerprogramme über TCP und den Menschen über die GUI.
+- **Entscheidung:** MVC-Architektur. Model in Python, View im Browser
+  (HTML, CSS, Vanilla JS), Controller als TCP- und Web-Schnittstelle.
+  Vorgabe des Benutzers in Prompt 003, damit sind OQ-17 und OQ-18 geklärt.
+- **Begründung:** Die klare Trennung erlaubt es, das Model unabhängig zu
+  testen (TST-01, NFR-05). Der Browser ist auf jeder Vorführplattform
+  verfügbar (OQ-22). Zwei Controller auf dasselbe Model sind in MVC
+  vorgesehen.
+- **Alternativen:** `tkinter`-Desktop-App (weniger Abhängigkeiten, aber GUI
+  und Logik schwerer zu trennen), `pygame`.
+- **Konsequenzen:** Drei Technologien (Python, JS, HTML/CSS). Die
+  JSON-Schnittstelle zwischen Server und Browser muss als Vertrag gepflegt
+  werden (architecture.md §3.3).
+
+## ADR-02 – FastAPI + uvicorn, eine asyncio-Event-Loop ohne Threads
+
+- **Kontext:** Ein Prozess muss gleichzeitig HTTP, WebSocket, TCP und die
+  Simulationsschleife bedienen (KOMP-05, NFR-02).
+- **Entscheidung:** FastAPI (Vorgabe) auf uvicorn. Alle Aufgaben laufen als
+  asyncio-Tasks in **derselben** Event-Loop. Es gibt keine Threads.
+- **Begründung:** Wenn alle Zugriffe auf die Simulation sequenziell in einer
+  Loop laufen, braucht es keine Locks. Race Conditions sind ausgeschlossen
+  (KISS). asyncio skaliert problemlos auf tausende kurze Requests pro Sekunde.
+- **Alternativen:** Ein Thread für den TCP-Server mit `socketserver`. Das
+  bräuchte Locks und brächte schwer testbare Nebenläufigkeitsfehler mit sich.
+- **Konsequenzen:** Keine blockierenden Aufrufe in Handlern. Die
+  Model-Berechnungen müssen kurz bleiben (sie sind es: wenige Raycasts).
+  Abhängigkeiten sind `fastapi` und `uvicorn[standard]` (für WebSocket-Support).
+
+## ADR-03 – TCP-Server mit `asyncio.start_server` in derselben Loop
+
+- **Kontext:** Bestehende Steuerprogramme sprechen ein zeilenbasiertes
+  TCP-Textprotokoll (COM-01…13).
+- **Entscheidung:** Der TCP-Server wird im FastAPI-`lifespan` mit
+  `asyncio.start_server` gestartet. Die Protokolllogik (Zeilen trennen, parsen,
+  formatieren) liegt in einem **reinen** Modul `tcp.protocol`. Der
+  Server-Handler ist dünn.
+- **Begründung:** Gleiche Loop wie ADR-02. Durch die Trennung lässt sich das
+  Protokoll vollständig mit Doctests prüfen, ohne Sockets.
+- **Alternativen:** Separater Prozess (bräuchte Interprozess-Kommunikation,
+  zu komplex).
+- **Konsequenzen:** Der Lebenszyklus von TCP-Server und Web-App ist
+  gekoppelt: Beide starten und stoppen zusammen.
+
+## ADR-04 – Echtzeit-Simulation mit festem Zeitschritt
+
+- **Kontext:** Steuerprogramme messen Zeit mit der Wanduhr (`Sanduhr`,
+  `time.time_ns`), siehe ENV-08. Schwellübergänge dürfen nicht übersprungen
+  werden (NFR-03).
+- **Entscheidung:** Die Sim-Loop rechnet mit festem `dt = 10 ms`
+  (konfigurierbar) und holt per Akkumulator gegen `time.monotonic()` auf. Das
+  Model erhält `dt` als Parameter und liest nie selbst die Uhr.
+- **Begründung:** Ein fester Schritt ergibt deterministische, reproduzierbare
+  Ergebnisse. Bei Geschwindigkeiten bis zu einigen 100 mm/s und `dt = 10 ms`
+  legt der Robi pro Schritt nur wenige Millimeter zurück, fein genug für
+  Kanten und Streifen. Ohne Uhr im Model sind Tests schnell und
+  deterministisch.
+- **Alternativen:** Variables `dt` (nicht reproduzierbar). Ereignisbasierte
+  Berechnung bei jedem Request (ungleichmässige Bewegung, wenn kein Request
+  kommt, z. B. in `pendeln`).
+- **Konsequenzen:** Bei Überlast wird die Anzahl Aufholschritte pro Tick
+  begrenzt, damit die Loop nicht hängen bleibt.
+
+## ADR-05 – Model ohne Framework-Abhängigkeiten, Uhr von aussen
+
+- **Kontext:** Vorgabe: „Das Model muss unabhängig vom UI und den
+  Kommunikationsschnittstellen entwickelt und getestet werden können.“
+- **Entscheidung:** `robiemu.model` importiert nur die Standardbibliothek
+  (`math`, `dataclasses`, `typing`, `enum`). Es importiert kein `asyncio`,
+  kein `fastapi`, kein `socket` und kein `time`. Ein **Architekturtest**
+  prüft das per AST-Analyse der Imports.
+- **Begründung:** Die Regel wird nicht nur dokumentiert, sondern
+  automatisch durchgesetzt. Ohne Nebenwirkungen ist das Model ideal für
+  Doctests.
+- **Konsequenzen:** Zeit und Zufall werden injiziert (`dt`). Serialisierung
+  ins JSON geschieht im Controller und nicht im Model.
+
+## ADR-06 – Gemeinsame Befehlsschicht für beide Controller
+
+- **Kontext:** TCP- und Web-Controller lösen dieselben Robi-Befehle aus.
+- **Entscheidung:** `controller/commands.py` definiert Befehlsdatentypen und
+  eine Funktion `execute(command, simulation)`. Beide Controller übersetzen
+  nur ihr Eingabeformat in `Command`-Objekte.
+- **Begründung:** DRY. Der Web-Controller nutzt genau denselben Weg wie die
+  Steuerprogramme. Manuelle Tests in der GUI prüfen damit auch den
+  TCP-Pfad bis zur Befehlsschicht.
+- **Alternativen:** Jeder Controller ruft die Simulation direkt auf (doppelte
+  Logik, z. B. bei der Begrenzung).
+- **Konsequenzen:** Wie sich manuelle und TCP-Befehle gleichzeitig verhalten,
+  muss geregelt werden ⚑ OQ-25.
+
+## ADR-07 – Server-autoritativer Zustand, vollständige Snapshots per WebSocket
+
+- **Kontext:** Die View soll keine Physik rechnen.
+- **Entscheidung:** Der Server sendet ca. 30-mal pro Sekunde einen
+  **vollständigen** Snapshot (Robi, Sensoren inkl. Strahlendpunkte, Szene,
+  Verbindungsstatus). Die View zeichnet nur. Auch die Positionen der
+  Sensorstrahlen und die Robi-Kontur rechnet der Server.
+- **Begründung:** KISS: keine Delta-Logik und keine Zustands-Synchronisation.
+  Bei wenigen Objekten ist der Snapshot wenige kB gross, lokal ist das
+  vernachlässigbar.
+- **Alternativen:** Delta-Updates (komplexer), Polling per HTTP (träge).
+- **Konsequenzen:** Die Grösse des Snapshots wächst mit der Szene. Sollte
+  das je relevant werden, wird die statische Szene nur bei Änderungen
+  gesendet.
+
+## ADR-08 – SVG statt Canvas für die Visualisierung
+
+- **Kontext:** Vorgabe: Canvas **oder** SVG.
+- **Entscheidung (Vorschlag):** SVG.
+- **Begründung:** Es gibt nur wenige, grosse Objekte. SVG liefert Hit-Testing
+  für Ziehen, Drehen und Entfernen ohne eigene Geometrie in JS (keine Physik
+  im Frontend). Die Koordinaten des Models (mm) lassen sich direkt über
+  `viewBox` abbilden, und Elemente sind im Browser inspizierbar.
+- **Alternativen:** Canvas (schneller bei sehr vielen Objekten, aber eigenes
+  Hit-Testing in JS nötig).
+- **Konsequenzen:** Die Spur (Trail) wird als Polyline mit begrenzter
+  Punktzahl gezeichnet.
+
+## ADR-09 – Robotermodell und Sensorkennlinien als Daten (Profil)
+
+- **Kontext:** W-01 (10 oder 16 Sensoren), W-02, W-03 (Polarität), W-06
+  (Drehrichtung) und OQ-04 bis OQ-07 sind offen.
+- **Entscheidung:** Ein unveränderliches `RobotProfile` enthält Masse,
+  Sensor-Montagepunkte (Position, Richtung, Typ), Kennlinien und Vorzeichen.
+  Der Code ist generisch. Das Default-Profil ist ein **Vorschlag** (V4.1).
+- **Begründung:** Das Design hängt so nicht von den offenen Antworten ab.
+  Eine spätere Klärung ändert nur Daten, nicht die Architektur.
+- **Konsequenzen:** Auch die Anzahl der Werte in `getDistSensorValues` ergibt
+  sich aus dem Profil (COM-06).
+
+## ADR-10 – Szenen als JSON-Dateien
+
+- **Kontext:** ENV-05 verlangt Aufbauten für die verschiedenen Programme,
+  ENV-09 optional Speichern und Laden.
+- **Entscheidung:** Szenen liegen als JSON in `scenes/`. Die Konvertierung
+  übernehmen reine Funktionen (`scene_io`).
+- **Begründung:** Szenen lassen sich ohne Code anpassen, sind versionierbar
+  und können im Browser zum Laden ausgewählt werden.
+
+## ADR-11 – Kollision mit Kreis als Robi-Footprint
+
+- **Kontext:** OQ-09 (Kollisionsverhalten) und W-07 (Form) sind offen.
+- **Entscheidung (Vorschlag):** Für die Kollision wird der Robi als Kreis
+  angenähert (Umkreis). Eine Bewegung, die zu einer Überschneidung führen
+  würde, wird nicht ausgeführt (der Robi bleibt stehen).
+- **Begründung:** KISS. Kreis-gegen-Form-Tests sind einfach und robust, und
+  in jedem Winkel gibt es ein Verhalten ohne Verklemmen.
+- **Alternativen:** Polygon-Kollision mit Gleiten (genauer, aufwändiger).
+- **Konsequenzen:** Bei rechteckigem Robi stoppt er etwas früher an
+  Hindernissen. Das ist austauschbar, weil die Kollision in einem eigenen
+  Modul liegt.
+
+## ADR-12 – pytest als Testrunner (inkl. Doctests)
+
+- **Kontext:** Doctests sind Pflicht (TST-01). Für Integrationstests
+  (WebSocket, TCP) ist ein Runner mit Fixtures hilfreich.
+- **Entscheidung:** `pytest --doctest-modules` sammelt Doctests und Tests in
+  einem Lauf. Langsame E2E-Tests sind mit `@pytest.mark.e2e` markiert und
+  laufen nur auf Wunsch.
+- **Alternativen:** Nur `unittest` und `doctest` (keine Abhängigkeit, aber
+  umständlich für asynchrone Integrationstests).
+- **Konsequenzen:** Dev-Abhängigkeiten `pytest` und `httpx` (für den
+  FastAPI-`TestClient`).
+
+## ADR-13 – Original-Clientbibliothek als Test-Fixture
+
+- **Kontext:** KOMP-02: `RobiAPI` und `Verbindung` müssen unverändert laufen.
+  `references/` ist eventuell nicht versioniert (Frage aus Prompt 001).
+- **Entscheidung (Vorschlag):** Unveränderte Kopien von `RobiAPI.py`,
+  `Verbindung.py` und `Sanduhr.py` liegen in `tests/fixtures/robi_client/`.
+  Ein Test vergleicht ihre SHA-256-Hashes mit den Originalen, solange diese
+  vorhanden sind.
+- **Begründung:** Integrationstests laufen reproduzierbar auch ohne
+  `references/`.
+- **Konsequenzen:** Code des Dozenten liegt im Repo ⚑ OQ-27 (ist das in
+  Ordnung?).
+
+## ADR-14 – Entwurf top-down, Implementierung bottom-up
+
+- **Kontext:** `CLAUDE.md` verlangt Top-down. Der Kurs (KURS Kap. 6/9)
+  präzisiert: „1. Step: design top-down, 2. Step: implement bottom-up“.
+- **Entscheidung:** Der Entwurf ist top-down (dieses Dokumentset). Die
+  Implementierung erfolgt bottom-up entlang der Meilensteine in
+  [`implementation_plan.md`](implementation_plan.md). Jede Ebene ist getestet,
+  bevor die nächste darauf aufbaut.
+- **Konsequenzen:** Ein sichtbares Ergebnis gibt es erst ab Meilenstein M6
+  (headless) bzw. M9 (Browser). Bis dahin belegen Tests den Fortschritt.
