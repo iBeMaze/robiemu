@@ -109,3 +109,11 @@ def test_input_is_not_modified() -> None:
     original = copy.deepcopy(data)
     scene_from_dict(data)
     assert data == original
+
+
+@pytest.mark.parametrize("path", [["arena", "width"], ["robot_start", "x"], ["obstacles", 0, "shape", "r"]])
+def test_huge_integers_are_rejected_without_overflow(path: list) -> None:
+    """F-19: Sehr grosse Ganzzahlen (z. B. lange JSON-Literale) ergeben SceneFormatError statt OverflowError."""
+    data = json.loads(json.dumps(_set(path, 10**400)))      # int überlebt JSON unverändert
+    with pytest.raises(SceneFormatError, match="ausserhalb des darstellbaren Bereichs"):
+        scene_from_dict(data)

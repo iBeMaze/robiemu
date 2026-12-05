@@ -444,3 +444,14 @@ M1 wurde unabhängig geprüft und freigegeben. Die drei Findings wurden vor der
 | F-17 | Unendliche Radien, NaN-Koordinaten und selbstüberschneidende Polygone werden nicht abgefangen | `Circle` mit Radius `inf` bzw. NaN-Mittelpunkt, Polygone mit NaN-/inf-Ecke, doppelter Ecke oder Selbstüberschneidung bei Fläche ≠ 0: alle **akzeptiert**. Die „Fliege“ wurde nur zufällig über Fläche 0 abgelehnt (mit irreführender Meldung „kollinear“). | **zutreffend** | Validierung in den Konstruktoren (eine Quelle für alle Nutzer): `Circle` mit endlichem Radius und Mittelpunkt; `Polygon` mit endlichen, verschiedenen Ecken, Fläche ≠ 0 und `is_simple_polygon` (neu: `segments_intersect`). `scene_io` prüft zusätzlich alle Zahlen (endlich, kein `bool`) und meldet Geometriefehler mit Pfad. | **behoben** |
 | F-18 | Der Eigenschaftstest für Strahl–Strecke kann Schnitte zwischen Abtastpunkten übersehen | Mutation „Treffer mit u > 0.5 verwerfen“: Der Test schlug **nur** wegen der Abdeckungsbedingung fehl (`assert 174 > 200`). Die Abtastprüfung selbst erkannte keinen verschluckten Treffer, weil sie einen Abtastpunkt bis 1e-12 genau auf dem Strahl verlangt. | **zutreffend** | Ersetzt durch eine analytische Kontrollrechnung (vorzeichenbehaftete Abstände der Endpunkte zur Strahlgeraden, unabhängig von der Implementierung formuliert). Sie vergleicht Treffer, Nicht-Treffer und Distanz. Gegenprobe: Die Mutationen `u > 0.8`, `u > 1.2` und `t < 0.1` werden jetzt erkannt. | **behoben** |
 
+---
+
+## Viertes Review (M2, Commit `fb384d9`, Prompt 014)
+
+M2 wurde unabhängig geprüft und freigegeben.
+
+| ID | Finding | Prüfung (Prompt 014) | Bewertung | Korrektur / Vorgehen | Status |
+|----|---------|----------------------|-----------|----------------------|--------|
+| F-19 | Extrem grosse Ganzzahlen verursachen in `scene_io.py` bei `math.isfinite()` einen unbehandelten `OverflowError` | `scene_from_dict` mit `arena.width = 10**400` → `OverflowError: int too large to convert to float` (statt `SceneFormatError`). Realistisch, weil `json.loads` lange Ganzzahlliterale als `int` liefert. `10**308` ist noch darstellbar und wird akzeptiert. | **zutreffend** | `_number` wandelt zuerst mit `float()` um und fängt `OverflowError` als `SceneFormatError` („Zahl ausserhalb des darstellbaren Bereichs“) ab; danach Endlichkeitsprüfung. Doctest und Regressionstest (3 Pfade, über JSON). Gegenprobe gegen `fb384d9`: `3 failed`. | **behoben** (M3, Prompt 014) |
+| F-20 | `obstacle_shapes()` erzeugt die Randwände bei jedem Aufruf neu | Zutreffend: `Arena.wall_shapes()` baut 4 Polygone (inkl. Validierung) pro Aufruf. Die Auswirkung ist ohne Messung unbekannt. | **zutreffend**, Relevanz offen | **Keine vorzeitige Optimierung.** Untersuchen bei den Performance-Messungen in M10 (NFR-02/03), z. B. Profiling der Sensorberechnung pro Request. | offen → **M10** |
+

@@ -31,6 +31,14 @@ robiemu = ["view/static/*.html", "view/static/css/*", "view/static/js/*"]
 [tool.pytest.ini_options]
 # Doctests (Business-Logik + Hook), Unit-, Integrations- und Architekturtests in einem Lauf.
 testpaths = ["tests", "src", ".claude/hooks"]
+# Auch bei "pytest ." nie durchsuchen: Kursunterlagen (enthalten fremde, nicht
+# testbare Python-Dateien) sowie Umgebungen und Artefakte. Ersetzt die
+# pytest-Standardliste, daher sind deren relevante Einträge hier wiederholt.
+# ".claude" wird bewusst NICHT ausgeschlossen (Hook-Doctests).
+norecursedirs = [
+    "references", ".git", ".venv", "venv", ".pytest_cache", "__pycache__",
+    "build", "dist", "*.egg-info", "*.egg", "node_modules",
+]
 addopts = "--doctest-modules --import-mode=importlib -m 'not e2e'"
 markers = [
     "e2e: langsame End-to-End-Tests mit Steuerprogrammen (Aufruf: pytest -m e2e)",

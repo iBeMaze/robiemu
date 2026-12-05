@@ -178,6 +178,10 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Status: **geklärt (Prompt 013)**: Bei einer Kollision wird die Bewegung
   blockiert, die Motor-Sollwerte bleiben erhalten. Rückwärtsfahren und
   Wegdrehen bleiben möglich (ENV-07). Umsetzung in M4.
+  Ergänzt (Prompt 015): Kreis-Footprint freigegeben (ADR-11), Radius
+  umschliesst die Kontur bezüglich Achsmitte; kein Überspringen dünner
+  Hindernisse (ENV-10); Herauslösen aus manuell erzeugter Überlappung
+  (ENV-11); Encoder nur bei ausgeführter Bewegung (ENC-03).
 
 ### Kommunikation
 

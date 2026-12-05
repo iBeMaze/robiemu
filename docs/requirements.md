@@ -8,6 +8,8 @@
 > Prompt 013: Entscheide für M3/M4 zu Drehsinn (MOT-13), Parametern (MOT-12),
 > Bewegungsverhalten (MOT-06, MOT-08), Kollision (ENV-07) und Encodern (ENC-01/02);
 > Abgrenzung bestätigt/zu validieren in §7.1.
+> Prompt 015: Entscheide für M4 (Kollision, ADR-11 freigegeben): ENV-07,
+> ENV-10, ENV-11, ENC-03.
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -116,6 +118,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 |----|-----|-------------|--------|-------|
 | ENC-01 | E | Je Rad einen Encoder simulieren. Auflösung gemäss V4.1-Referenz: **528 Schritte pro Umdrehung**. Vorzeichen entsprechend der tatsächlichen Radbewegung (vorwärts +, rückwärts −). | DOC4 §2.1.1, Entscheid Prompt 013 (OQ-10) | – |
 | ENC-02 | E | Encoder-Stände später in der View anzeigen (M11). Keine Abfrage über das Protokoll, weil es in der API keinen Befehl dafür gibt. | API, DOC4, Entscheid Prompt 013 (OQ-10) | – |
+| ENC-03 | E | Encoder zählen die **tatsächlich ausgeführte** Radbewegung. Bei vollständig blockierter Bewegung entstehen **keine** zusätzlichen Encoder-Schritte (trotz Sollwert ≠ 0). | Entscheid Prompt 015 | ENV-07 |
 
 ### 3.6 TCP-Kommunikationsprotokoll (COM)
 
@@ -156,7 +159,9 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ENV-04 | A | Hindernisse sind für die Distanzsensoren sichtbar, Bodenmarkierungen für die Bodensensoren. | SEN-05, SEN-08 | |
 | ENV-05 | A | Es gibt Szenen bzw. Aufbauten für die Aufgaben der Programme aus OQ-01, z. B. Wand bzw. Spielfeldrand, Garage, Hell-Dunkel-Kante, Streifenmuster, Hindernis. | RP, NBA, DOC4 §6 | OQ-19 |
 | ENV-06 | A | Hindernisse können während eines laufenden Programms entfernt oder verschoben werden („wartet, bis jemand das Hindernis entfernt“). | DOC4 §6.4, `fahrenUndVorHindernisWarten` | OQ-20 |
-| ENV-07 | E | Der Robi kann nicht durch Hindernisse und Wände hindurchfahren: Bei einer Kollision wird die **Bewegung blockiert**, die **Motor-Sollwerte bleiben erhalten**. Bewegungen, die aus der Kollision herausführen (Rückwärtsfahren, Wegdrehen), bleiben möglich. Umsetzung in M4. | Entscheid Prompt 013 (OQ-09) | ADR-11 |
+| ENV-07 | E | Der Robi kann nicht durch Hindernisse und Wände hindurchfahren. Für die Kollision wird er als **Kreis um den Achsmittelpunkt** angenähert; der Radius umschliesst die **vollständige Kontur** (ADR-11). Bei einer Kollision wird die **Bewegung blockiert**, die **Motor-Sollwerte bleiben erhalten**. **Rückwärtsfahren und Drehen an Ort** bleiben möglich. Umsetzung in M4. | Entscheide Prompt 013/015 (OQ-09) | ADR-11 |
+| ENV-10 | E | Dünne Hindernisse dürfen innerhalb eines Simulationsschritts **nicht übersprungen** werden (kein „Tunneln“), unabhängig von Geschwindigkeit und Zeitschritt. | Entscheid Prompt 015 | ADR-11 |
+| ENV-11 | E | Entsteht durch manuelle Szenenbearbeitung (Verschieben/Drehen von Robi oder Hindernis) eine Überlappung, muss sich der Robi **wieder aus der Kollision herausbewegen** können: Bewegungen, die die Überlappung nicht vergrössern, werden ausgeführt. | Entscheid Prompt 015 | ADR-11, ENV-06 |
 | ENV-08 | A | Die Simulation läuft in Echtzeit (1 s simuliert = 1 s Wanduhr), weil die Programme Wanduhr-Timer verwenden. | SU, RP/NBA `time.time_ns()` | NFR-03 |
 | ENV-09 | O | Szenen speichern und laden. | RobiSim3D (DOC4 §2.2.2) | OQ-19 |
 
@@ -229,8 +234,8 @@ als **unvalidiert** gekennzeichnet sind.
 | PAR-03 | Strahlmodell (Strahl oder Kegel), Rauschen | – | offen (Vorschlag: idealer Strahl, kein Rauschen) | OQ-04 |
 | PAR-04 | Konkrete Bodenwerte für Weiss, Schwarz, Grün; Kennlinie Helligkeit → Wert | hell < 400, dunkel und grün ≥ 400 (SEN-07, SEN-08) | offen, zu validieren | OQ-05, OQ-16 |
 | PAR-05 | Messfläche und Position der Bodensensoren | Positionen gemäss DOC4 S. 5 (vorne links/rechts) | offen (Vorschlag: Punktmessung) | OQ-05, OQ-06 |
-| PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Sensorpositionen | Form Robi V4.1 (W-07); konfigurierbar (MOT-12) | **Annahme**: vorläufige Werte werden in M3 gekennzeichnet und begründet; zu validieren | OQ-06, OQ-16 |
-| PAR-07 | Drehrate und Geschwindigkeit bei `speed = 100` | plausibel zu den Zeitangaben der Programme (MOT-11) | **Annahme, vorläufig kalibriert:** ω_max ≈ 1.396 rad/s (Annahme: 90° bei NBA `einparken`). Plausibilität: RP `einparken` (`turn(100)` 1200 ms ≈ 90°) ergibt 1.309 rad/s (−6 %), NBA `achtFahren` (L100/R30, 15.1 s je Vollkreis) ergibt 1.189 rad/s (−15 %). Die Lineargeschwindigkeit folgt aus v_max = ω_max·b/2 und hängt vom Radabstand b ab (PAR-06). Zu validieren. | OQ-06, OQ-16 |
+| PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Sensorpositionen | Form Robi V4.1 (W-07); konfigurierbar (MOT-12) | **Annahme (M3, `profiles.py`):** Radabstand 0.14 m, Raddurchmesser 0.065 m, Gehäuse 0.16 m × 0.12 m mit Achse 0.04 m vor dem Heck, Sensorpositionen proportional zu DOC4 S. 5. Begründung im Modul-Docstring. Zu validieren. | OQ-06, OQ-16 |
+| PAR-07 | Drehrate und Geschwindigkeit bei `speed = 100` | plausibel zu den Zeitangaben der Programme (MOT-11) | **Annahme, vorläufig kalibriert:** ω_max ≈ 1.396 rad/s (Annahme: 90° bei NBA `einparken`). Plausibilität: RP `einparken` (`turn(100)` 1200 ms ≈ 90°) ergibt 1.309 rad/s (−6 %), NBA `achtFahren` (L100/R30, 15.1 s je Vollkreis) ergibt 1.189 rad/s (−15 %). **M3:** v_max = ω_max·b/2 ≈ 0.0977 m/s mit b = 0.14 m (PAR-06). Zu validieren. | OQ-06, OQ-16 |
 | PAR-08 | ~~Beschleunigung bzw. Rampen~~ | – | **entfällt**: festgelegt als sofortige Übernahme (MOT-08, Prompt 013) | OQ-07 |
 | PAR-09 | Tatsächlicher Drehsinn von `turn(+)` beim realen Robi bzw. in RobiSim3D | konfigurierbares Vorzeichen (MOT-13) | **Annahme**: vorläufig Uhrzeigersinn; zu validieren | W-06, OQ-16 |
 
@@ -242,7 +247,7 @@ als **unvalidiert** gekennzeichnet sind.
 | Alle Abmessungen und Geschwindigkeiten sind konfigurierbar (MOT-12) | konkrete Werte für Abmessungen, Radabstand, Raddurchmesser (PAR-06) |
 | Kalibrierung über die Zeitangaben der Programme (MOT-11) | ω_max ≈ 1.396 rad/s und v_max (PAR-07) |
 | Sollwerte sofort, keine Rampe, Begrenzung auf [-100, 100] (MOT-06, MOT-08) | – |
-| Kollision: Bewegung blockieren, Sollwerte bleiben, Herausbewegen möglich (ENV-07) | Robi-Footprint als Kreis (ADR-11, Vorschlag) |
+| Kollision: Kreis um die Achsmitte, umschliesst die Kontur; Bewegung blockieren, Sollwerte bleiben, Rückwärts/Drehen möglich, kein Tunneln, Herauslösen aus Überlappung, Encoder nur bei ausgeführter Bewegung (ENV-07, ENV-10, ENV-11, ENC-03, ADR-11 festgelegt) | Kollisionsradius hängt von der angenommenen Kontur ab (PAR-06) |
 | Encoder simulieren, 528 Schritte/Umdrehung, Vorzeichen = Radbewegung (ENC-01) | – (Auflösung aus DOC4) |
 | Sensorsemantik (SEN-06…08) | Sensor-Zahlenwerte und Kennlinien (PAR-01…05) |
 

@@ -140,12 +140,24 @@ def _number(value: Any, path: str) -> float:
     ... except SceneFormatError as exc:
     ...     print(exc)
     r: endliche Zahl erwartet, erhalten nan
+
+    Zu grosse Ganzzahlen (z. B. aus langen JSON-Literalen) werden abgelehnt (F-19):
+
+    >>> try:
+    ...     _number(10**400, "arena.width")
+    ... except SceneFormatError as exc:
+    ...     print(exc)
+    arena.width: Zahl ausserhalb des darstellbaren Bereichs
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise SceneFormatError(f"{path}: Zahl erwartet, erhalten {type(value).__name__}")
-    if not math.isfinite(value):
+    try:
+        number = float(value)
+    except OverflowError:
+        raise SceneFormatError(f"{path}: Zahl ausserhalb des darstellbaren Bereichs") from None
+    if not math.isfinite(number):
         raise SceneFormatError(f"{path}: endliche Zahl erwartet, erhalten {value}")
-    return float(value)
+    return number
 
 
 def _typed(value: Any, kind: type, path: str) -> Any:

@@ -69,18 +69,22 @@ RobiEmu
 │   │   │   └── ƒ example_scene()
 │   │   └── 1.2.6 Szenen-Persistenz (scene_io): ƒ scene_to_dict / scene_from_dict, SceneFormatError  → ENV-09 (O)
 │   │
-│   ├── 1.3 Roboter (robot)                                      → MOT-01, SEN-03, LED-01, ENC-01
-│   │   ├── 1.3.1 RobotProfile (Daten): Masse, Radabstand, Raddurchmesser,
-│   │   │         max. Geschwindigkeit, Sensor-Montagepunkte, Kennlinien    Robi V4.1 (Prompt 005), ⚑ OQ-06
-│   │   ├── 1.3.2 RobotState: Pose, Radgeschwindigkeiten, Encoder, LEDs
-│   │   ├── ƒ clamp_speed(speed)                                  → MOT-06  ⚑ OQ-07
-│   │   ├── ƒ drive / turn / set_left / set_right / stop → neue Radgeschwindigkeiten  → MOT-02..05
-│   │   └── ƒ set_pattern_led(leds, r, c, value)                  → LED-01, LED-02
+│   ├── 1.3 Roboter (robot, profiles) ✅ M3                       → MOT-01..08, MOT-12/13, SEN-03, LED-01, ENC-01
+│   │   ├── 1.3.1 RobotProfile(name, outline, wheel_base, wheel_diameter, max_wheel_speed,
+│   │   │         turn_positive_clockwise, encoder_ticks_per_rev, sensors) + max_angular_speed
+│   │   │         SensorMount(index, kind, position, direction), SensorKind{FLOOR, DISTANCE}
+│   │   ├── 1.3.2 RobotState(pose, left/right_command, left/right_wheel_angle, pattern_leds)
+│   │   │         Pose = Achsmittelpunkt; lokale Koordinaten x vorwärts, y links
+│   │   ├── ƒ clamp_speed(speed) → int in [-100, 100]             → MOT-06, MOT-08
+│   │   ├── ƒ drive / turn(state, speed, profile) / set_left_speed / set_right_speed / stop  → MOT-02..05, MOT-13
+│   │   ├── ƒ set_pattern_led(state, row, col, on)                → LED-01
+│   │   └── 1.3.3 profiles: ROBI_V4_1, max_wheel_speed_for(ω_max, b)  → GEN-04; Annahmen PAR-06/07/09
 │   │
-│   ├── 1.4 Kinematik (kinematics)                               → MOT-07..11
-│   │   ├── ƒ speed_to_velocity(speed, profile) → m/s             PAR-07 (ADR-15)
-│   │   ├── ƒ differential_drive_step(pose, v_l, v_r, wheel_base, dt) → Pose
-│   │   └── ƒ encoder_ticks(distance_m, wheel_diameter_m, ticks_per_rev)  → ENC-01
+│   ├── 1.4 Kinematik (kinematics) ✅ M3                          → MOT-07..11, ENC-01
+│   │   ├── ƒ command_to_wheel_speed(command, profile) → m/s, wheel_speeds(state, profile)
+│   │   ├── ƒ sinc(x) (stabil), integrate_pose(pose, v_l, v_r, wheel_base, dt) → Pose (exakter Kreisbogen)
+│   │   ├── ƒ wheel_rotation(v, wheel_diameter, dt) → rad, encoder_count(angle, ticks), encoder_counts(state, profile)
+│   │   └── ƒ step(state, profile, dt) → RobotState (ohne Kollision; dt ≥ 0, endlich)
 │   │
 │   ├── 1.5 Kollision (collision)                                → ENV-07  ⚑ OQ-09
 │   │   ├── ƒ robot_collides(pose, radius, scene) → bool

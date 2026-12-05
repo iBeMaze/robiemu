@@ -2040,6 +2040,11 @@ Beginne noch nicht mit M3. Zuerst erfolgt die unabhängige Codeprüfung von M2.
 Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 
 - `pytest`: `240 passed, 1 warning` (vor und nach den Dokumentänderungen)
+- **Nachtrag nach Commit und Push:** Commit `fb384d9` („feat: implement M2
+  environment model and scene serialization“, 15 Dateien, +1688/−53). Vor dem
+  Push: `origin/main` = `7433baa`, ahead/behind `0 1`. Push:
+  `7433baa..fb384d9  main -> main`; danach `origin/main` = `HEAD` =
+  `fb384d9`. Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - `--verify`: `OK`
 - Querverweise nach dem Abschluss: keine undefinierten Anforderungs-,
   PAR-, W- oder OQ-IDs, keine doppelten IDs, keine offenen Codeblöcke;
@@ -2073,6 +2078,380 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 - Die Plausibilitätsprüfung der Kalibrierung mit unabhängigen Zeitangaben
   (−6 %, −15 %) zeigt die Unsicherheit und begründet, warum PAR-07 als
   Annahme gekennzeichnet bleibt.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 014 – Review-Findings F-19/F-20, M3 Robot, Profil und Kinematik
+
+<!-- prompt-meta: {"number": 14, "sha256": "a3d217ef678ffe4c8186a6be4db2b0acd5cc1ab0ab1629e079266037099b4f8a", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:56:39+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:56:39 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M2 wurde unabhängig anhand des GitHub-Commits fb384d9 überprüft und wird freigegeben.
+
+Dokumentiere zwei zusätzliche Review-Findings:
+
+- F-19: Extrem grosse Ganzzahlen können in scene_io.py bei math.isfinite() einen unbehandelten OverflowError verursachen. Behebe dies mit einem Regressionstest.
+- F-20: obstacle_shapes() erzeugt bei jedem Aufruf die Randwände erneut. Untersuche dies erst bei den Performance-Messungen in M10. Keine vorzeitige Optimierung.
+
+Beginne jetzt mit M3 gemäss implementation_plan.md und problem_decomposition.md.
+
+Implementiere folgende Module:
+
+**model/robot.py**
+- RobotProfile
+- RobotState
+- Datenstruktur für die Sensor-Montagepunkte
+- Geschwindigkeitsbegrenzung
+- drive, turn, set_left_speed, set_right_speed und stop
+- Pattern-LED-Zustand
+
+**model/profiles.py**
+- Standardprofil ROBI_V4_1 mit zehn Sensoren
+- Konfigurierbare Abmessungen, Radabstand, Raddurchmesser, maximale Radgeschwindigkeit und Sensorpositionen
+- Konfigurierbarer Drehsinn der RobiAPI
+- Encoder-Auflösung gemäss Referenz: 528 Schritte pro Umdrehung
+- Vorläufige Parameter nachvollziehbar begründen und als noch zu validierende Annahmen dokumentieren
+
+**model/kinematics.py**
+- Umrechnung der Motor-Sollwerte in Radgeschwindigkeiten
+- Analytische Integration des Differentialantriebs bei konstanten Radgeschwindigkeiten innerhalb eines Simulationsschritts
+- Numerisch stabile Behandlung von Geradeausfahrt und sehr kleinen Winkelgeschwindigkeiten
+- Positions- und Orientierungsberechnung
+- Encoder-Berechnung
+
+Weitere Vorgaben:
+
+- Verwende SI-Einheiten und das mathematische Koordinatensystem gemäss ADR-15.
+- Der Ursprung des lokalen Roboterkoordinatensystems liegt in der Mitte der Antriebsachse. Die Roboterkontur und die Sensorpositionen beziehen sich darauf.
+- Positive Radgeschwindigkeiten entsprechen der Vorwärtsfahrt.
+- turn(+) dreht gemäss vorläufig festgelegtem V4.1-Profil im Uhrzeigersinn.
+- Motor-Sollwerte werden unmittelbar übernommen und auf [-100, 100] begrenzt.
+- Die maximale Radgeschwindigkeit wird anhand des angenommenen Radabstands und der vorläufig kalibrierten maximalen Winkelgeschwindigkeit von 1.396 rad/s bestimmt.
+- Encoder-Nachkommastellen dürfen bei einzelnen Simulationsschritten nicht verloren gehen.
+- Unzulässige, nicht endliche Parameter und negative Zeitschritte werden abgefangen.
+- Keine Kollisionserkennung in M3. Diese folgt in M4.
+- Keine Sensorberechnung in M3. Diese folgt in M5.
+
+Teste insbesondere:
+
+- Stillstand
+- Geradeausfahrt vorwärts und rückwärts
+- Drehung an Ort in beide Richtungen
+- Kurvenfahrt
+- Bewegung mit nur einem angetriebenen Rad
+- Sehr kleine Winkelgeschwindigkeiten
+- Geschwindigkeitsbegrenzung
+- Encoder nach einer vollständigen Radumdrehung
+- Encoder bei vielen kleinen Simulationsschritten
+- Vergleich eines grossen Zeitschritts mit vielen kleinen Zeitschritten bei konstanten Radgeschwindigkeiten
+
+Stelle zuerst die Teilprobleme, Datenstrukturen und Funktionssignaturen kurz vor und implementiere anschliessend bottom-up gemäss CLAUDE.md.
+
+Führe sämtliche Tests aus und dokumentiere die tatsächlichen Ergebnisse, Fehler und Erkenntnisse im Prompt-Tagebuch.
+
+Beginne noch nicht mit M4. Erstelle noch keinen Commit und verändere den Webserver nicht.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M2 ist freigegeben (Commit `fb384d9`). F-19 (`OverflowError` bei riesigen
+   Ganzzahlen) mit Regressionstest beheben. F-20 (Randwände bei jedem Aufruf
+   neu erzeugt) erst in M10 untersuchen, keine vorzeitige Optimierung.
+2. **M3 umsetzen:**
+   - `model/robot.py`: Profil, Zustand, Sensor-Montagepunkte, Begrenzung,
+     Befehle, LEDs
+   - `model/profiles.py`: `ROBI_V4_1` mit konfigurierbaren und begründeten
+     Annahmen
+   - `model/kinematics.py`: Sollwert → Radgeschwindigkeit, analytische
+     Integration, stabil bei ω → 0, Encoder
+
+   Vorgaben: Ursprung in der Achsmitte, `turn(+)` im Uhrzeigersinn, Sollwerte
+   sofort und begrenzt, v_max aus Radabstand und ω_max = 1.396 rad/s, keine
+   Encoder-Verluste, ungültige Parameter und negative `dt` abfangen. Keine
+   Kollision und keine Sensoren.
+3. Die geforderten Testfälle abdecken. Kein M4, kein Commit, Webserver
+   unverändert.
+
+### Umsetzung durch die KI
+
+**F-19:** Experiment bestätigt: `arena.width = 10**400` führt zu
+`OverflowError: int too large to convert to float`. `_number` wandelt jetzt
+zuerst mit `float()` um und meldet einen Überlauf als `SceneFormatError`
+(„Zahl ausserhalb des darstellbaren Bereichs“). Dazu ein Doctest und ein
+Regressionstest über JSON für 3 Pfade. Bei der Gelegenheit wurde die
+doppelte `float()`-Umwandlung am Ende von `_number` entfernt.
+
+**F-20:** dokumentiert und M10 zugeordnet, kein Code geändert.
+
+**M3-Entwurf** (vor der Implementierung vorgestellt):
+- `SensorKind`, `SensorMount`, `RobotProfile` (validiert, Eigenschaft
+  `max_angular_speed`), `RobotState` (Pose der Achsmitte, Sollwerte,
+  **kontinuierliche Radwinkel**, LEDs).
+- Reine Befehlsfunktionen.
+- Kinematik mit exakter Kreisbogen-Sehne `v·dt·sinc(ω·dt/2)` in Richtung
+  `θ + ω·dt/2`. `sinc` nutzt für |x| < 1e-4 eine Reihe, daher gibt es keine
+  Fallunterscheidung und keine Division durch ω.
+- Encoder werden erst bei der Abfrage in Schritte umgerechnet (zur Null hin
+  gerundet, Toleranz 1e-6 Schritte).
+
+**Profil `ROBI_V4_1`:** Herkunftstabelle im Modul-Docstring (Referenz,
+vorläufige Festlegung, Annahme, abgeleitet).
+
+| Grösse | Wert | Herkunft |
+|--------|------|----------|
+| Radabstand | 0.14 m | Annahme PAR-06 |
+| Raddurchmesser | 0.065 m | Annahme PAR-06 |
+| Gehäuse | 0.16 × 0.12 m, Achse 0.04 m vor dem Heck | Annahme PAR-06 |
+| Sensorpositionen | proportional zu DOC4 S. 5 | Annahme PAR-06 |
+| ω_max | 1.3963 rad/s | aus NBA `einparken`, Annahme PAR-07 |
+| v_max | ω_max·b/2 = 0.0977 m/s | abgeleitet |
+| Encoder | 528 Schritte/Umdrehung | Referenz DOC4 |
+| `turn(+)` | Uhrzeigersinn | vorläufige Festlegung, MOT-13 |
+
+**Dokumente:** `review_findings.md` (F-19 behoben, F-20 → M10),
+`problem_decomposition.md` 1.3/1.4, `implementation_plan.md` (M3 ✅),
+`requirements.md` PAR-06/PAR-07 mit den gewählten Werten. Die
+Dokumentänderungen wurden diesmal erst im Speicher vorbereitet und am Ende
+gemeinsam geschrieben (Lehre aus Prompt 013).
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/robot.py`, `src/robiemu/model/profiles.py`,
+  `src/robiemu/model/kinematics.py`, `tests/unit/test_kinematics.py`
+- Geändert: `src/robiemu/model/scene_io.py`, `tests/unit/test_scene_io.py`,
+  `docs/review_findings.md`, `docs/problem_decomposition.md`,
+  `docs/implementation_plan.md`, `docs/requirements.md`,
+  `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver, Controller, View, Konfiguration.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- **F-19:** `scene_io` `35 passed`. Gegenprobe gegen `fb384d9`: `3 failed`.
+- Robot- und Profil-Doctests mit Architektur: `47 passed`. Abgeleitete Werte:
+  ω_max 1.3963 rad/s, v_max 0.09774 m/s, ω_max aus Profil 1.3963.
+- Alle Model-Doctests mit Architektur: `126 passed`.
+- `tests/unit/test_kinematics.py`, erster Lauf: `1 failed, 60 passed` (siehe
+  Fehlerabschnitt). Danach `61 passed`. Abgedeckt sind alle geforderten
+  Fälle:
+  - Stillstand
+  - Gerade vorwärts und rückwärts
+  - Drehung an Ort in beide Richtungen; Kalibrierung `turn(50)` 2.25 s =
+    −90°
+  - Kurven gegen eine **unabhängige** Kreisreferenz (Momentanpol)
+  - Ein Rad: der Aufstandspunkt des anderen Rades bleibt fest
+  - Sehr kleine ω (1e-15 … 1e-3, auch um die Reihengrenze) gegen eine stabile
+    Referenz
+  - Begrenzung, auch in der Bewegung
+  - Encoder nach einer Umdrehung (528/−528), bei 10 000 kleinen Schritten
+    (528) und mit Bruchteilen
+  - Ein grosser Schritt gegen 1000 kleine (300 Zufallsfälle),
+    Zusammensetzbarkeit
+  - Ungültige `dt`, Profile und Befehle
+- **Mutationsprobe M3:**
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | K1 Drehsinn | `6 failed` |
+  | K2 Sehnenrichtung ohne halben Winkel | `16 failed` |
+  | K3 Vorzeichen von ω | `19 failed` |
+  | K4 Encoder ohne Toleranz | `1 failed` |
+  | K5 Begrenzung nur nach oben | `2 failed` |
+  | K6 falsche sinc-Reihe | `5 failed` |
+  | K7 Durchmesser statt Radius | `3 failed` |
+
+  Die Originale sind wiederhergestellt (`cmp` identisch).
+- **Gesamtlauf** (regulär `pytest`): `337 passed, 1 warning` (bekannte
+  FastAPI-Warnung).
+- `prompt_diary.py --verify` → `OK`. Webserver, Controller und View
+  unverändert. Das Model importiert nur `math`, `re`, `enum`,
+  `dataclasses`, `typing` und Model-Module.
+- **Abnahme M3** („Gerade, Drehung an Ort und Kurve stimmen analytisch.
+  Encoder zählen. Begrenzung ist getestet.“): **erfüllt**.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Zu strenge Testtoleranz:** `test_sinc_is_continuous_at_series_limit`
+  verlangte `abs=1e-16`. Die Abweichung betrug genau 1 ulp
+  (0.9999999983333333 vs. …334), das ist der Rundungsfehler der Referenz
+  `sin(x)/x` selbst. Die Toleranz liegt jetzt bei wenigen ulp (1e-15). Die
+  Reihenentwicklung ist korrekt.
+- **Falscher pytest-Aufruf der KI:** Für den Gesamtlauf wurde pytest mit dem
+  Repo-Pfad als Argument aufgerufen. Das überschreibt `testpaths`, sammelt
+  `references/` (`Robi.py`, `RobiAPI.py`) und ergab `2 errors`, ausserdem
+  fehlten die Hook-Doctests. Per Vergleich beider Aufrufe bestätigt; der
+  reguläre Aufruf ergibt `337 passed`. **Beobachtung, nicht umgesetzt:**
+  `norecursedirs` in `pyproject.toml` würde `pytest .` robust machen.
+
+### Korrekturen und Erkenntnisse
+
+- Testerwartungen für Kinematik werden unabhängig hergeleitet (Kreis um den
+  Momentanpol, stabile Formeln), nicht mit der Sehnenformel der
+  Implementierung. Sonst würde der Test denselben Fehler bestätigen.
+- Bei Gleitkommavergleichen gegen eine Referenz muss die Toleranz deren
+  eigenen Rundungsfehler berücksichtigen.
+- Ein kontinuierlich gespeicherter Radwinkel löst das Problem der
+  Encoder-Nachkommastellen ohne zusätzlichen Zustand.
+- Ein Testergebnis mit Fehlern zuerst auf den Aufruf prüfen, bevor man Code
+  verdächtigt.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 015 – M3-Freigabe, pytest-Ausschluss references/, Entscheide M4, Commit und Push
+
+<!-- prompt-meta: {"number": 15, "sha256": "55cffaeac9fe90243c250ee7b8850a757d353f9375459c3d080c9f2fcb95d0e3", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:09:08+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:09:08 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M3 wird auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Die gewählten Profilparameter werden als vorläufige Annahmen akzeptiert. Die spätere Kalibrierung am Originalsimulator bleibt offen.
+
+Ergänze in pyproject.toml die pytest-Konfiguration so, dass references/ auch bei einem Aufruf von pytest . nicht durchsucht wird.
+
+Für M4 werden folgende Entscheidungen bereits festgehalten:
+
+- ADR-11 wird freigegeben: Der Roboter wird für die Kollisionsberechnung als Kreis approximiert.
+- Der Kollisionsradius muss die vollständige Roboterkontur bezüglich des gewählten Koordinatenursprungs umschliessen.
+- Die Motor-Sollwerte bleiben bei einer blockierten Bewegung erhalten.
+- Rückwärtsfahren und Drehen an Ort bleiben möglich.
+- Das Überspringen dünner Hindernisse muss verhindert werden.
+- Encoder berücksichtigen die tatsächlich ausgeführte Radbewegung. Bei vollständig blockierter Bewegung werden keine zusätzlichen Encoder-Schritte erzeugt.
+- Falls durch manuelle Szenenbearbeitung eine Überlappung entsteht, muss sich der Robi wieder aus der Kollision herausbewegen können.
+
+Aktualisiere die betroffenen Requirements, ADRs und offenen Fragen.
+
+Überprüfe vor dem Commit:
+
+- Sämtliche Tests bestehen.
+- pytest und pytest . funktionieren ohne Einbezug der Referenzunterlagen.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- M3 ist im Implementierungsplan als abgeschlossen markiert.
+- F-19 ist als behoben und F-20 als offen für M10 dokumentiert.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M3 robot profiles and differential drive kinematics
+
+Pushe auf origin/main.
+
+Beginne noch nicht mit M4. Zuerst erfolgt die unabhängige Codeprüfung von M3.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M3 vorläufig freigeben; die Profilparameter gelten als vorläufige
+   Annahmen.
+2. `pyproject.toml` so ergänzen, dass `references/` auch bei `pytest .`
+   nicht durchsucht wird.
+3. Entscheide für M4 festhalten:
+   - ADR-11 freigeben: Kreis-Footprint, Radius umschliesst die Kontur
+     bezüglich Ursprung
+   - Sollwerte bleiben, Rückwärtsfahren und Drehen möglich
+   - kein Überspringen dünner Hindernisse
+   - Encoder nur bei ausgeführter Bewegung
+   - Herauslösen aus manuell erzeugter Überlappung
+
+   Requirements, ADRs und offene Fragen aktualisieren.
+4. Prüfpunkte vor dem Commit, Commit „feat: implement M3 robot profiles and
+   differential drive kinematics“, Push. Kein M4.
+
+### Umsetzung durch die KI
+
+- **pytest:** `norecursedirs` mit `references` ergänzt. Weil die Option die
+  pytest-Standardliste **ersetzt**, sind deren relevante Einträge (`.git`,
+  `.venv`, `venv`, `build`, `dist`, `*.egg-info` …) wiederholt. `.claude`
+  wird bewusst nicht ausgeschlossen, damit `pytest .` auch die Hook-Doctests
+  enthält (die Standardregel `.*` hätte sie ausgeschlossen). Kommentar in
+  `pyproject.toml`.
+- **Kollisionsradius nachgerechnet** (V4.1, Kreis um die Achsmitte):
+  - r = 0.1342 m
+  - Zusatzabstand ab Gehäuserand: vorne 0.014 m, **seitlich 0.074 m,
+    hinten 0.094 m**, weil die Achse nahe am Heck liegt
+  - alle Sensoren liegen innerhalb des Kreises
+- **Dokumentiert** (atomar, erst im Speicher vorbereitet):
+  - `requirements.md`: ENV-07 präzisiert (Kreis um Achsmitte, Radius
+    umschliesst die Kontur); neu ENV-10 (kein Tunneln), ENV-11 (Herauslösen
+    aus Überlappung), ENC-03 (Encoder nur bei ausgeführter Bewegung); §7.1
+    nachgeführt
+  - ADR-11 **festgelegt**, mit Radiusregel, Ergänzungen und den
+    quantifizierten Konsequenzen. Als **Hinweis für das Review** (keine
+    Änderung der Entscheidung): Ein Kreis um die Konturmitte hätte r = 0.100 m
+    und höchstens 0.040 m Zusatzabstand.
+  - `open_questions.md` OQ-09 ergänzt, `architecture.md` §6 nachgeführt
+- **Prüfpunkte:**
+  - **Mutationen:** direkte Suche nach allen Mustern aus M1, F-18, M2 und M3
+    in `geometry` (5/5 Originalzeilen), `environment` (3/3),
+    `scene_io` (2/2), `robot` (2/2), `kinematics` (5/5); keine Muster,
+    keine Rückstände
+  - M3 ✅ im Plan; F-19 „behoben (M3, Prompt 014)“, F-20 „offen → M10“
+  - Index: 15 Dateien, keine verdächtigen
+- Commit und Push: siehe Nachtrag.
+
+### Betroffene Dateien
+
+- `pyproject.toml`, `docs/requirements.md`, `docs/architecture_decisions.md`,
+  `docs/open_questions.md`, `docs/architecture.md`, `docs/prompt_diary.md`
+- Commit zusätzlich der M3-Stand aus Prompt 014
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- Vorher: `pytest .` → `1 warning, 2 errors` (Sammelfehler in `references/`).
+- Nachher:
+  - `pytest` → `337 passed, 1 warning`
+  - `pytest .` → `337 passed, 1 warning`
+  - die gesammelten Testmengen beider Aufrufe sind **identisch** (`diff`)
+  - aus `references/` wird nichts gesammelt; die Hook-Doctests sind bei
+    `pytest .` enthalten (22)
+  - Aufruf aus `tests/` mit `..`: `337 passed`
+- `--verify` → `OK`.
+- Dokumentprüfung: keine undefinierten oder doppelten IDs, keine offenen
+  Codeblöcke.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine aufgetreten.
+
+### Korrekturen und Erkenntnisse
+
+- `norecursedirs` ersetzt die Standardliste. Ohne Wiederholung von `.git`,
+  `.venv` usw. würden diese durchsucht. Mit der Standardregel `.*` würden
+  die Hook-Doctests verloren gehen. Der Vergleich der gesammelten Mengen
+  beider Aufrufe ist der Nachweis.
+- Entscheide mit geometrischen Folgen (Kreis um die Achse) quantifizieren,
+  bevor sie umgesetzt werden: 9.4 cm Zusatzabstand hinten können sich auf
+  das Verhalten der Steuerprogramme auswirken (z. B. Rückwärtsfahren in
+  `planlosFahren`).
 
 ### Manuelle Verifikation durch den Benutzer
 
