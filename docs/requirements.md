@@ -1,6 +1,10 @@
 # Anforderungen an RobiEmu
 
-> **Status:** Analyse (Prompt 002), noch nicht mit dem Benutzer abgestimmt.
+> **Status:** Analyse (Prompt 002). Teilweise abgestimmt in Prompt 005:
+> Robi V4.1 (W-01), Kompatibilitätsbasis (OQ-01/OQ-02), COM-07/COM-08,
+> Performance-Abnahmekriterien (NFR-02, NFR-03, NFR-10, NFR-11).
+> Prompt 006: Sensorsemantik (SEN-06…08), physikalische Parameter getrennt
+> ausgewiesen (§7, PAR-xx), Zeilenlänge (COM-14).
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -37,6 +41,7 @@ Steuerprogramme verbinden sich über die bestehende `RobiAPI` per TCP.
 | `NFR` | Nichtfunktionale Anforderungen |
 | `TST` | Testing |
 | `EVAL` | Bewertung und Abnahme |
+| `PAR` | Physikalischer Parameter (konfigurierbar, am Originalsimulator zu validieren) |
 | `ANN` | Annahme (muss bestätigt werden) |
 
 **Typ:** **E** = explizit gefordert · **A** = abgeleitet (folgt zwingend
@@ -58,7 +63,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | GEN-01 | E | RobiEmu ist eine grafische Python-Anwendung, die den Robi nachbildet. | AUF | OQ-17, OQ-18 |
 | GEN-02 | E | Bestehende Steuerprogramme lassen sich mit RobiEmu ohne realen Robi testen. | AUF | KOMP-* |
 | GEN-03 | E | RobiEmu unterstützt die komplette API mit den verfügbaren Befehlen (connect, disconnect, drive, stop, turn usw.). | AUF Anf. 4 | COM-* |
-| GEN-04 | A | Das emulierte Robotermodell (Sensoranzahl, Form, Sensorbelegung) entspricht genau einer festgelegten Robi-Version. | W-01, W-07 | OQ-01 |
+| GEN-04 | E | Das emulierte Robotermodell ist der **Robi V4.1 (Python) mit 10 Sensoren** (Sensoranzahl, Form, Sensorbelegung gemäss DOC4). Die ältere Version mit 16 Sensoren muss vorerst nicht unterstützt werden. | Entscheid Prompt 005 (W-01) | – |
 
 ### 3.2 Motoren und Bewegungsverhalten (MOT)
 
@@ -85,10 +90,10 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | SEN-02 | E | Der Robi besitzt 2 nach unten gerichtete Bodensensoren (Helligkeit des Untergrunds). | DOC4 §2.1.2 | |
 | SEN-03 | E | Sensornummerierung 0–9 gemäss DOC4 (0/1 Boden links/rechts, 2/3 vorne, 4/5 diagonal, 6/7 seitlich, 8/9 hinten). | DOC4 S. 5, §3.2 | W-08 |
 | SEN-04 | E | `getDistSensorValues` liefert die aktuellen Werte aller Sensoren in einer Zeile. | DOC4 §3.2, Anhang A | COM-06 |
-| SEN-05 | A | Distanzsensoren messen die Distanz zum nächsten Hindernis in Blickrichtung (Hindernisse, Wände). | DOC4 §2.1.2 | OQ-04, W-02 |
-| SEN-06 | A | Distanzwerte sind Ganzzahlen. Kleiner Wert = nahes Objekt. Ohne Objekt in Reichweite wird ein definierter Maximalwert geliefert. | DOC4 §2.1.2, NB/NBA | W-02, OQ-04 |
-| SEN-07 | A | Bodensensoren unterscheiden zuverlässig hell und dunkel, und zwar so, dass die Schwellwerte der massgebenden Programme funktionieren (z. B. 400). | DOC4 §2.1.2, NBA | W-03, OQ-05 |
-| SEN-08 | E | Grüne Bodenmarkierungen werden von den Bodensensoren erkannt. | AUF Anf. 1 (abgeleitet aus dem Zweck) | OQ-05 |
+| SEN-05 | A | Distanzsensoren messen die Distanz zum nächsten Hindernis in Blickrichtung (Hindernisse, Wände). | DOC4 §2.1.2 | PAR-01…03 |
+| SEN-06 | E | Distanzwerte sind Ganzzahlen mit **ToF-Semantik gemäss Robi V4.1**: kleiner Wert = kleine Distanz zum Hindernis, grosser Wert = grosse Distanz (monoton steigend). Ohne Objekt in Reichweite wird ein konfigurierbarer Maximalwert geliefert. | DOC4 §2.1.2, NBA, Entscheid Prompt 006 (W-02) | PAR-01…03 |
+| SEN-07 | E | Semantik der Bodensensoren gemäss `RobiV0_Abgabe.ipynb`: Werte **unter 400 = heller** Untergrund, Werte **ab 400 = dunkler** Untergrund. Konkrete Werte und Kennlinie sind konfigurierbar. | DOC4 §2.1.2, NBA, Entscheid Prompt 006 (W-03) | PAR-04, PAR-05 |
+| SEN-08 | E | Grüne Bodenmarkierungen werden von den Bodensensoren als **dunkel** erkannt (Wert ≥ 400). | AUF Anf. 1, Entscheid Prompt 006 (W-03) | PAR-04 |
 | SEN-09 | E | Die Sensorwerte werden angezeigt. | AUF Anf. 3 | UI-03 |
 | SEN-10 | A | Sensorwerte werden aus dem aktuellen Simulationszustand berechnet (Position, Orientierung, Umgebung). | GEN-02 | |
 
@@ -117,24 +122,25 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | COM-03 | E | Jede Response ist genau eine Textzeile. Befehle ohne Rückgabewert werden mit einer leeren Zeile beantwortet. | DOC4 Anhang A | |
 | COM-04 | A | Jede Response endet mit LF (`\n`), weil der Client bis LF liest. | VB `receive` | |
 | COM-05 | E | Unterstützte Befehle: `drive`, `turn`, `setLeftDriveSpeed`, `setRightDriveSpeed`, `stop`, `getDistSensorValues`, `setPatternLED`. | API, DOC4 §3.2 | |
-| COM-06 | A | `getDistSensorValues` antwortet mit genau so vielen Ganzzahlen, wie die Client-API speichern kann (aktuell 10), getrennt durch Leerzeichen. | API (`[0] * 10`, `int()`) | W-01 |
-| COM-07 | A | Der Server puffert den Bytestrom zeilenweise: mehrere Requests pro Paket und auf mehrere Pakete verteilte Requests werden korrekt verarbeitet. | TCP-Eigenschaft, COM-02 | |
-| COM-08 | A | Jeder Request wird beantwortet, auch ein unbekannter oder fehlerhafter. Sonst blockiert der Client für immer. | VB `receive` | W-04, OQ-12 |
+| COM-06 | A | `getDistSensorValues` antwortet mit genau so vielen Ganzzahlen, wie die Client-API speichern kann (Robi V4.1: 10), getrennt durch Leerzeichen. | API (`[0] * 10`, `int()`), Prompt 005 | – |
+| COM-07 | E | Der Server puffert den Bytestrom zeilenweise: mehrere Requests pro Paket und auf mehrere Pakete verteilte Requests werden korrekt verarbeitet. CR, LF und CRLF beenden je **genau eine** Zeile, auch wenn CR und LF in verschiedenen TCP-Paketen ankommen. | TCP-Eigenschaft, COM-02, Entscheid Prompt 005 (F-05) | |
+| COM-08 | E | Jeder **nicht-leere** Request wird mit genau einer Zeile beantwortet, auch ein unbekannter oder fehlerhafter (sonst blockiert der Client für immer). **Leere Zeilen** sind keine Requests und werden **nicht** beantwortet (sonst Antwortverschiebung, siehe F-05). | VB `receive`, Entscheid Prompt 005 (F-05) | OQ-12 |
 | COM-09 | E | Höchstens eine Steuerverbindung gleichzeitig. | DOC4 §4.5, DOC1 | OQ-14 |
 | COM-10 | E | Inaktive Verbindungen werden nach ca. 1 Minute getrennt. | DOC4 §4.5, DOC1 | OQ-15 |
 | COM-11 | A | Nach dem Trennen (regulär oder durch Abbruch) ist RobiEmu ohne Neustart wieder für eine neue Verbindung bereit. | DOC4 §4.5, Testzyklus | |
 | COM-12 | A | Der Port ist konfigurierbar und wird angezeigt. | DOC1, AUF Screenshot | OQ-08 |
 | COM-13 | O | Protokollierung der Requests und Responses (Log-Ansicht bzw. Konsole) zur Fehlersuche. | API `protokollierung` (Analogie) | |
+| COM-14 | A | Die Länge einer Request-Zeile bzw. des unvollständigen Pufferrests ist begrenzt (Default 1024 Bytes, konfigurierbar). Längster gültiger Request: ca. 25 Bytes. Bei Überschreitung wird die Verbindung geschlossen und der Fehler gemeldet. | Prompt 006 (Puffergrösse begrenzen), ADR-16 | OQ-28 (Verhalten) |
 
 ### 3.7 Kompatibilität mit bestehenden Steuerprogrammen (KOMP)
 
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
-| KOMP-01 | E | Sämtliche Steuerprogramme aus dem ersten Jahr laufen auf RobiEmu. | AUF Anf. 4 | OQ-01 |
-| KOMP-02 | A | Die Client-Klassen `RobiAPI`, `Verbindung` und `Sanduhr` funktionieren **unverändert**. Nur Hostname und Port werden angepasst. | AUF Anf. 4, DOC4 §3.2 | OQ-02 |
+| KOMP-01 | E | Sämtliche Steuerprogramme aus dem ersten Jahr laufen auf RobiEmu. **Primäre Grundlage:** die Steuerprogramme aus `RobiV0_Abgabe.ipynb` (NBA). Die endgültige Liste der abzunehmenden Programme wird separat festgelegt. | AUF Anf. 4, Entscheid Prompt 005 | OQ-01 |
+| KOMP-02 | A | Die Client-Klassen `RobiAPI`, `Verbindung` und `Sanduhr` funktionieren **unverändert**. Nur Hostname und Port werden angepasst. Primäre Grundlage ist die **originale `RobiAPI.py`**. | AUF Anf. 4, DOC4 §3.2, Entscheid Prompt 005 | – |
 | KOMP-03 | A | Die Programme erzeugen in passenden Szenen das beabsichtigte Verhalten (z. B. Kante folgen, vor Hindernis warten, einparken). | AUF Zweck „testen“ | ENV-05, OQ-19 |
 | KOMP-04 | A | Die exakte Formatierung der API wird akzeptiert: `\r\n`, Python-bool `True`/`False`, negative Zahlen. | API | |
-| KOMP-05 | A | RobiEmu hält das Lastprofil der Programme aus (Polling ohne Pause, mehrere hundert bis tausend Requests/s), ohne dass GUI oder Simulation einfrieren. | NBA (Schleifen ohne `sleep`) | NFR-02 |
+| KOMP-05 | A | RobiEmu hält das Lastprofil der Programme aus, ohne dass GUI oder Simulation einfrieren. Programme mit Polling ohne Pause können lokal mehr als 25'000 Requests/s erzeugen (gemessene Basislinie ohne Model, Prompt 004). Dann begrenzt der Server die Rate; NFR-02/03/10 müssen trotzdem erfüllt sein. | NBA (Schleifen ohne `sleep`), Messung Prompt 004 | NFR-02, NFR-03, NFR-10 |
 
 ### 3.8 Simulationsumgebung (ENV)
 
@@ -173,8 +179,10 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
 | NFR-01 | E | Implementierung in Python mit Type Hints und aussagekräftigen Docstrings. | AUF, P001 | OQ-22 |
-| NFR-02 | A | Antwortzeit pro Request im Bereich weniger Millisekunden, damit Programme mit 1-ms-Takt flüssig laufen. Simulation, Server und GUI blockieren sich nicht gegenseitig. | RP (`sleep(1/1000)`), NBA | |
-| NFR-03 | A | Simulation in Echtzeit mit stabiler, ausreichend feiner Zeitauflösung (z. B. ≥ 50 Hz Physik), damit Schwellwertübergänge (Kanten, Streifen) nicht übersprungen werden. | ENV-08, KOMP-03 | |
+| NFR-02 | E | **Abnahmekriterium:** TCP-Antwortzeit **Median < 1 ms, p99 < 5 ms**, gemessen bei gleichzeitig laufender Simulation. Simulation, Server und GUI blockieren sich nicht gegenseitig. | RP (`sleep(1/1000)`), NBA, Entscheid Prompt 005 (F-06) | NFR-11 |
+| NFR-03 | E | Simulation in Echtzeit mit stabiler, ausreichend feiner Zeitauflösung (z. B. ≥ 50 Hz Physik), damit Schwellwertübergänge (Kanten, Streifen) nicht übersprungen werden. **Abnahmekriterium:** Abweichung der Simulationszeit von der Echtzeit **< 1 %**. | ENV-08, KOMP-03, Entscheid Prompt 005 (F-06) | NFR-11 |
+| NFR-10 | E | **Abnahmekriterium:** Zustands-Updates an den Browser mit Sollfrequenz **30 Hz**, im Durchschnitt **≥ 25 Updates/s**, bei gleichzeitig laufender Simulation. | Entscheid Prompt 005 (F-06) | NFR-11 |
+| NFR-11 | E | Performance-Tests gelten für den **lokalen Betrieb**, laufen **unter gleichzeitig laufender Simulation** und dokumentieren jeweils **Testumgebung** (Hardware, Betriebssystem, Python-Version), **Testdauer** und **Lastbedingungen** (Anzahl Clients, Request-Art und -Rate, Szene). | Entscheid Prompt 005 (F-06) | |
 | NFR-04 | E | Modularer, verständlicher, wartbarer Code nach KISS, DRY und SRP. | P001, KURS | |
 | NFR-05 | A | Die Business-Logik (Kinematik, Sensorberechnung, Protokoll-Parsing, Szenenmodell) ist von GUI und Netzwerk getrennt und ohne GUI testbar. | TST-01 (Doctests verlangt) | |
 | NFR-06 | A | Robustheit: Fehlerhafte Requests, Verbindungsabbrüche oder abstürzende Clients bringen RobiEmu nicht zum Absturz. | COM-08, COM-11 | |
@@ -202,26 +210,45 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | EVAL-04 | E | Bewertung: Prompt-Tagebuch 25 %. Es dokumentiert, wo die KI geholfen hat, wo sie versagt bzw. halluziniert hat und wie Prompts angepasst werden mussten. | AUF, P001 | |
 | EVAL-05 | A | Vorgehen gemäss Kurs: zuerst Top-down-Entwurf (Funktionen identifizieren), dann Bottom-up-Implementierung kleiner Funktionen (10–20 Zeilen) mit Doctests. | KURS Kap. 6, 9 | |
 
-## 7. Annahmen (zu bestätigen)
+## 7. Physikalische Parameter (konfigurierbar, am Originalsimulator zu validieren)
+
+Festgelegte Anforderungen (Abschnitte 3–6) bestimmen **Semantik und Rahmen**.
+Die folgenden **Zahlenwerte** sind bewusst **nicht** festgelegt. Sie werden
+als Profil- bzw. Konfigurationsdaten umgesetzt (ADR-09) und, wenn möglich, am
+Originalsimulator RobiSim3D validiert (OQ-16). Bis dahin gelten Defaults, die
+als **unvalidiert** gekennzeichnet sind.
+
+| ID | Parameter | Festgelegter Rahmen | Status | Bezug |
+|----|-----------|---------------------|--------|-------|
+| PAR-01 | Einheit der Distanzwerte (Vorschlag: mm) | Ganzzahl, monoton steigend mit der Distanz (SEN-06) | offen, zu validieren | OQ-04, OQ-16 |
+| PAR-02 | Messbereich (min./max. Distanz) und Wert „kein Objekt in Reichweite“ | konfigurierbar (SEN-06) | offen, zu validieren | OQ-04, OQ-16 |
+| PAR-03 | Strahlmodell (Strahl oder Kegel), Rauschen | – | offen (Vorschlag: idealer Strahl, kein Rauschen) | OQ-04 |
+| PAR-04 | Konkrete Bodenwerte für Weiss, Schwarz, Grün; Kennlinie Helligkeit → Wert | hell < 400, dunkel und grün ≥ 400 (SEN-07, SEN-08) | offen, zu validieren | OQ-05, OQ-16 |
+| PAR-05 | Messfläche und Position der Bodensensoren | Positionen gemäss DOC4 S. 5 (vorne links/rechts) | offen (Vorschlag: Punktmessung) | OQ-05, OQ-06 |
+| PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Sensorpositionen | Form Robi V4.1 (W-07) | offen, zu validieren | OQ-06, OQ-16 |
+| PAR-07 | Geschwindigkeit bei `speed = 100` (m/s), Drehrate | plausibel zu den Zeitangaben der Programme (MOT-11) | offen, zu kalibrieren | OQ-06, OQ-16 |
+| PAR-08 | Beschleunigung bzw. Rampen | – | offen (Vorschlag: sofortige Änderung) | OQ-07 |
+
+## 8. Annahmen (zu bestätigen)
 
 Die Annahmen sind **nicht** festgelegt. Sie dienen als Vorschlag für die
 Klärung der offenen Fragen.
 
 | ID | Annahme | Begründung | Bezug |
 |----|---------|------------|-------|
-| ANN-01 | Emuliert wird der Robi V4.1 (10 Sensoren, ToF). | passt zu RobiAPI und NBA | W-01, OQ-01 |
-| ANN-02 | Steuerprogramme werden ausser bei Host und Port nicht angepasst. | AUF Anf. 4 | OQ-02 |
+| ANN-01 | ~~Emuliert wird der Robi V4.1 (10 Sensoren, ToF).~~ **Bestätigt (Prompt 005)** → GEN-04 | passt zu RobiAPI und NBA | W-01, OQ-01 |
+| ANN-02 | ~~Steuerprogramme werden ausser bei Host und Port nicht angepasst.~~ **Bestätigt für die Clientbibliothek (Prompt 005)** → KOMP-02 | AUF Anf. 4 | OQ-02 |
 | ANN-03 | „Vorwärts“ zeigt zur Seite mit den Sensoren 2/3 (Stützrad-Seite). | DOC4 S. 5 (Pfeile) | |
-| ANN-04 | Distanzwerte in mm, kein Rauschen. | DOC4 „auf ein paar Millimeter genau“ | OQ-04 |
-| ANN-05 | Boden: hell → kleiner Wert, dunkel bzw. grün → grosser Wert, Schwelle 400. | NBA | W-03, OQ-05 |
+| ANN-04 | Distanzwerte in mm, kein Rauschen. Semantik **bestätigt (Prompt 006)** → SEN-06; Einheit und Rauschen weiterhin offen → PAR-01, PAR-03 | DOC4 „auf ein paar Millimeter genau“ | OQ-04 |
+| ANN-05 | ~~Boden: hell → kleiner Wert, dunkel bzw. grün → grosser Wert, Schwelle 400.~~ **Bestätigt (Prompt 006)** → SEN-07, SEN-08 | NBA | W-03, OQ-05 |
 | ANN-06 | `turn(+)` dreht im Uhrzeigersinn. | RP `drehGeschwindigkeit` | W-06 |
 | ANN-07 | 2D-Draufsicht, ein Robi, Standard-Port 3000. | AUF Screenshot, NBA (`localhost:3000`) | OQ-03, OQ-08, OQ-17 |
 
-## 8. Fehlende Informationen (Zusammenfassung)
+## 9. Fehlende Informationen (Zusammenfassung)
 
 - Physikalische Masse des Robi V4.1 (Abmessungen, Radabstand, Raddurchmesser,
   Sensorpositionen) und Maximalgeschwindigkeit → OQ-06
-- Wertebereiche und Kennlinien der Distanz- und Bodensensoren → OQ-04, OQ-05
+- Zahlenwerte und Kennlinien der Distanz- und Bodensensoren (Semantik festgelegt) → PAR-01…05
 - Reaktion des Robi auf ungültige Requests und Werte ausserhalb des Bereichs → W-04, OQ-07, OQ-12
 - Farbkodierung von `setPatternLEDColor` → OQ-11
 - Liste der massgebenden Steuerprogramme → OQ-01

@@ -12,7 +12,8 @@ Claude-Code-Sessions hinweg.
 - Der Abschnitt «Originalprompt» darf nachtraeglich **nie** veraendert
   werden. Pruefung: `python3 .claude/hooks/prompt_diary.py --verify`
 - Der HTML-Kommentar `prompt-meta` jedes Eintrags dient der
-  Duplikaterkennung und Integritaetspruefung und darf nicht entfernt werden.
+  Integritaetspruefung und darf nicht entfernt werden. (Die fruehere
+  Duplikaterkennung wurde mit Prompt 005 entfernt, siehe F-09.)
 
 ---
 
@@ -457,6 +458,826 @@ Vor der Implementierung soll der Benutzer den Entwurf prüfen.
   (OQ-25), die in den Vorgaben nicht vorkam.
 - Wenn alle Komponenten in einer asyncio-Loop laufen, entfallen Locks. Das
   ist für die Robustheit wichtiger als die rohe Performance.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 004 – Kritische Prüfung externer Review-Findings
+
+<!-- prompt-meta: {"number": 4, "sha256": "3eec2d616fa19b67bca43792c249f750e73f0433f1d4b43754eacff466f31a88", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-04T18:30:21+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-04 18:30:21 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+Eine unabhängige KI hat den aktuellen Stand des GitHub-Repositorys überprüft. Dabei wurden folgende Findings identifiziert:
+
+- F-01: Das Model verwendet aktuell mm, Grad und SVG-Koordinaten statt SI-Einheiten und mathematischem Koordinatensystem.
+- F-02: Auch bei einer einzelnen asyncio-Event-Loop sind Race Conditions bei await-Unterbrechungen möglich.
+- F-03: Langsame WebSocket-Clients dürfen den Broadcast nicht blockieren.
+- F-04: Die Abhängigkeit von M9 zu M7 fehlt möglicherweise im Meilensteinplan.
+- F-05: Über mehrere TCP-Pakete verteilte CRLF-Zeilenenden müssen explizit getestet werden.
+- F-06: Performance-Aussagen bezüglich 1000 Requests/s sind noch nicht durch Messungen belegt.
+- F-07: Die Doctest-Pflicht betrifft auch private Funktionen und Methoden der Business-Logik.
+- F-08: Der Prompt-Tagebuch-Hook verwendet fcntl und ist deshalb nicht unter nativem Windows lauffähig.
+- F-09: Die Duplikaterkennung kann absichtlich wiederholte Benutzerprompts verwerfen.
+- F-10: Markdown-Überschriften innerhalb eines Originalprompts können die Nummerierung und Integritätsprüfung des Prompt-Tagebuchs verfälschen.
+
+Überprüfe diese Findings kritisch anhand des bestehenden Codes und der Dokumentation. Übernimm sie nicht ungeprüft.
+
+Dokumentiere pro Finding, ob es zutrifft, welche Auswirkungen es hat und welche Korrektur du vorschlägst.
+
+Erstelle `docs/review_findings.md`, dokumentiere diesen Prompt im Prompt-Tagebuch und warte vor der Umsetzung auf meine Freigabe.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+Die 10 Findings (F-01…F-10) einer externen KI-Prüfung des Repositorys
+kritisch und **nicht ungeprüft** bewerten. Pro Finding: trifft es zu, welche
+Auswirkung hat es, welche Korrektur wird vorgeschlagen. Das Ergebnis kommt in
+`docs/review_findings.md`. Umsetzung erst nach Freigabe.
+
+### Umsetzung durch die KI
+
+- Stand festgestellt: Remote GitHub, Commit `7e9b9b3`, noch kein Model-Code.
+  F-01 bis F-07 betreffen den Entwurf, F-08 bis F-10 den Hook-Code.
+- Jedes Finding an den konkreten Textstellen (grep) bzw. am Code geprüft,
+  wo möglich experimentell:
+  - **F-10:** Tests gegen `record_prompt` und `verify_diary`. Gewöhnliche
+    Überschriften sind harmlos (a), `## Prompt <Zahl>` im Prompt verfälscht
+    Nummerierung und Prüfung (b). **Neu gefunden (c):** Ein
+    `prompt-meta`-Kommentar im Prompt führt bei jedem weiteren Prompt zu
+    `KeyError`, Prompts werden dann still nicht mehr erfasst.
+  - **F-09:** Prompt „weiter“ nach 30 s → verworfen (`None`).
+  - **F-08:** Fehlen von `fcntl` per Platzhaltermodul simuliert → Exit-Code 1,
+    kein Eintrag. Zusätzlich gefunden: Das `try/except` in `main()` greift
+    bei Importfehlern nicht.
+  - **F-06:** Basislinie gemessen (minimaler asyncio-Server ohne Model gegen
+    die Original-`RobiAPI`).
+  - **F-05:** Folge simuliert: Eine zusätzliche leere Antwort verschiebt alle
+    folgenden Antworten.
+  - **F-07:** AST-Auswertung des Hook-Skripts.
+- Bewertungen:
+  - zutreffend: 7 Findings
+  - teilweise zutreffend: 2 (F-01: Entwurf statt Code, keine
+    Anforderungsverletzung, aber berechtigte Kopplungskritik; F-10: zu breit
+    formuliert, aber mit gravierender Zusatzvariante)
+  - der bekannte, noch offene Kompromiss F-09 wird als zutreffend gewertet
+- Pro Finding ist ein Korrekturvorschlag dokumentiert. Dazu kommen 6
+  priorisierte Umsetzungspakete und 5 Entscheidungsfragen an den Benutzer.
+- **Keine Korrektur umgesetzt**, wie verlangt. Geändert wurden nur
+  `docs/review_findings.md` (neu) und dieses Tagebuch.
+
+### Betroffene Dateien
+
+- `docs/review_findings.md` (neu)
+- `docs/prompt_diary.md` (Eintrag 004)
+
+### Tests und Testergebnisse
+
+Alle Experimente liefen mit Hilfsskripten im Scratchpad, ohne Änderung am
+Projektcode. Echte Ausgaben:
+
+- F-10a: `Nummern: [1, 2] | verify: OK`
+- F-10b: `Nummern: [1, 43]`, `verify` meldet 4 Fehler, darunter
+  `Nummerierung nicht fortlaufend: erwartet 002, gefunden 042.`
+- F-10c: `KeyError: 'sha256'` in `parse_entry_metas`
+- F-09: `weiter@0s -> 1 | weiter@30s -> None | weiter@61s -> 2`
+- F-08: `ModuleNotFoundError … F-08 exit code: 1 | Tagebuch angelegt: nein`
+- F-06 (Python 3.12.16, x86_64, 16 Kerne, localhost, **ohne Model**):
+  - `drive(10)`: 49,277 Req/s, Median 0.020 ms, p99 0.026 ms
+  - `getDistSensorValues()`: 25,111 Req/s, Median 0.039 ms, p99 0.069 ms
+- F-05: Nach einer zusätzlichen leeren Antwort liefert der
+  1. `getDistSensorValues` `[0, …, 0]`, der 2. die Werte des 1.
+  (Verschiebung um eine Antwort)
+- F-07: ohne Doctest im Hook: `EntryMeta`, `diary_path_from_env`,
+  `run_hook`, `main`
+- `prompt_diary.py --verify` auf dem echten Tagebuch → `OK` (nicht von F-10
+  betroffen).
+- **Nicht getestet:** F-08 auf nativem Windows (nicht verfügbar, nur
+  simuliert).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Fehler der KI in früheren Prompts, durch das Review aufgedeckt:**
+  - Prompt 003: Aussagen „Race Conditions sind ausgeschlossen“ und „1000
+    Requests/s problemlos“ waren unbelegt bzw. zu absolut (F-02, F-06).
+  - Prompt 002: Die Lastschätzung „hundert bis tausend Requests/s“ war um
+    mehr als Faktor 10 zu tief (F-06b).
+  - Prompt 001: Der Hook parst nicht fence-bewusst (F-10) und ist nicht
+    portabel (F-08). Die Abhängigkeit M9 → M7 fehlte (F-04). Die
+    Teststrategie widersprach der Doctest-Anforderung (F-07).
+- Das externe Review war in einem Punkt zu breit (F-10: „Markdown-Überschriften“
+  allgemein) und in einem Punkt ungenau (F-01: „das Model verwendet“, obwohl
+  noch kein Model-Code existiert).
+
+### Korrekturen und Erkenntnisse
+
+- Die Kombination von Review und Experiment war wertvoll. Sie hat zwei
+  Probleme sichtbar gemacht, die das Review selbst nicht genannt hatte und
+  die schwerer wiegen als das gemeldete Finding (F-10c, F-05-Folge).
+- Die eigenen Tests des Hooks (Prompt 001) deckten nur die erwarteten Fälle
+  ab. Für Prompts mit dem Tagebuchformat selbst fehlten Negativtests.
+- Unbelegte Leistungsaussagen werden künftig nur noch mit Messung oder als
+  Hypothese markiert dokumentiert.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 005 – Entscheide zum Review und Umsetzung Paket 1 (Hook)
+
+<!-- prompt-meta: {"number": 5, "sha256": "8539b236eebff9d224f656ad18d6dc858da660f7e6dce35fdf9320361176bc1c", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-04T18:38:02+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-04 18:38:02 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+Folgende Entscheidungen werden getroffen:
+
+- **F-09:** Option B. Entferne die zeitbasierte Duplikaterkennung. Auch absichtlich wiederholte Prompts müssen vollständig dokumentiert werden.
+- **F-05:** Leere Zeilen bleiben unbeantwortet. Präzisiere COM-08 entsprechend: Jeder nicht-leere Request wird beantwortet. Stelle sicher, dass fragmentierte CRLF-Zeilenenden korrekt verarbeitet werden.
+- **F-01:** SI-Einheiten werden übernommen (m, s, rad). Verwende ein mathematisches Koordinatensystem mit positiver Y-Achse nach oben und positiven Winkeln gegen den Uhrzeigersinn. Die notwendigen Umrechnungen erfolgen an den Schnittstellen.
+- **F-06:** Die vorgeschlagenen Performance-Grenzwerte werden als Abnahmekriterien angenommen:
+  - TCP-Antwortzeit: Median unter 1 ms, p99 unter 5 ms.
+  - Abweichung von der Echtzeit unter 1 %.
+  - Durchschnittlich mindestens 25 Zustands-Updates pro Sekunde an den Browser bei einer Sollfrequenz von 30 Hz.
+
+Dokumentiere bei den Performance-Tests jeweils die Testumgebung, Testdauer und Lastbedingungen. Die Grenzwerte gelten für den lokalen Betrieb und müssen unter gleichzeitig laufender Simulation überprüft werden.
+
+**W-01 / OQ-01:**
+
+Robi V4.1 Python mit zehn Sensoren wird als primäres Robotermodell festgelegt. Als primäre Grundlage für die Kompatibilität dienen meine Steuerprogramme aus RobiV0_Abgabe.ipynb und die originale RobiAPI.py.
+
+Die ältere Version mit 16 Sensoren muss vorerst nicht unterstützt werden. Die endgültige Liste der abzunehmenden Steuerprogramme wird separat festgelegt.
+
+Aktualisiere die betroffenen Requirements, ADRs, offenen Fragen und Architektur-Dokumente.
+
+Die sechs Umsetzungspakete werden einzeln freigegeben.
+
+Beginne jetzt ausschliesslich mit Paket 1:
+
+- F-10: Robuste Erkennung der Tagebucheinträge
+- F-09: Entfernung der zeitbasierten Duplikaterkennung
+- F-08: Plattformunabhängigkeit des Hooks
+- Ergänzung der Hook-Doctests und Regressionstests
+
+Stelle sicher, dass die bestehenden Tagebucheinträge und deren Originalprompts unverändert erhalten bleiben.
+
+Führe sämtliche Hook-Tests und die Integritätsprüfung des Prompt-Tagebuchs aus.
+
+Dokumentiere die Umsetzung und die tatsächlichen Testergebnisse im Prompt-Tagebuch. Beginne noch nicht mit Paket 2 oder M0.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. Entscheide des Benutzers zu F-09, F-05, F-01, F-06 und W-01/OQ-01 in
+   Requirements, ADRs, offenen Fragen und Architekturdokumenten festhalten.
+2. **Nur Paket 1** umsetzen:
+   - robuste Erkennung der Tagebucheinträge (F-10)
+   - Entfernung der zeitbasierten Duplikaterkennung (F-09)
+   - Plattformunabhängigkeit (F-08)
+   - Doctests und Regressionstests
+3. Bestehende Einträge und Originalprompts bleiben unverändert. Alle
+   Hook-Tests und die Integritätsprüfung werden ausgeführt.
+4. Kein Paket 2 und kein M0.
+
+### Umsetzung durch die KI
+
+**Vorher gesichert:** Byte-Kopie des Tagebuchs, alter Hook-Code und alle 5
+Originalprompts, extrahiert mit dem alten Code (für den Vergleich danach).
+
+**Hook (`.claude/hooks/prompt_diary.py`):**
+- **F-10:** Neuer Zeilenscanner `scan_lines`/`_scan` nach CommonMark-Regeln.
+  Er erkennt Codeblöcke mit ``` und ~~~; schliessen kann nur ein Zaun mit
+  gleichem Zeichen und mindestens gleicher Länge. Überschriften,
+  `prompt-meta` und «Originalprompt» werden nur **ausserhalb** von
+  Codeblöcken ausgewertet. Weitere Änderungen:
+  - Der `prompt-meta`-Kommentar muss die erste nicht-leere Zeile nach der
+    Überschrift sein (`entry_meta`).
+  - Defekte Metadaten lösen `ValueError` mit klarer Meldung aus, statt
+    abzustürzen (`parse_meta`).
+  - Neue Prüfungen in `--verify`: Nummer in `prompt-meta` gleich Überschrift,
+    nicht geschlossener Codeblock (ein solcher würde folgende Einträge
+    „verschlucken“; dieses Risiko entsteht erst durch das fence-bewusste
+    Parsen).
+- **F-09:** `is_duplicate` und `DUPLICATE_WINDOW_SECONDS` entfernt.
+  `record_prompt` erzeugt bei jedem Aufruf einen Eintrag. Der Kopftext für
+  neue Tagebücher wurde angepasst.
+- **F-08:** Kontextmanager `exclusive_lock` mit `fcntl.flock` (POSIX) bzw.
+  `msvcrt.locking` (Windows). Der Import erfolgt in der Funktion, damit
+  Importfehler vom `try/except` in `main()` erfasst werden.
+- **F-07 (Hook-Teil):** Doctests für **alle** Funktionen und Klassen,
+  inklusive privater. `diary_path_from_env` und `run_hook` sind dafür
+  testbar gemacht (Umgebung, Pfad und Zeit als Parameter).
+- Das Format neuer Einträge (`render_entry`) ist **unverändert**.
+
+**Regressionstests (`tests/test_prompt_diary_hook.py`):** 16 Tests, davon 10
+neu:
+- wiederholter Prompt wird zweimal erfasst
+- `## Prompt 042` im Prompt
+- `prompt-meta` im Prompt, danach weitere Prompts
+- gefälschter Originalprompt-Abschnitt mit Zäunen
+- Codeblock in einem Ergebnisabschnitt
+- nicht geschlossener Codeblock
+- defekte Metadaten ohne Traceback
+- simuliertes Windows mit Fake-`msvcrt`
+- kein Sperrmodul verfügbar
+- echtes Tagebuch besteht `--verify`
+
+Der Duplikat-Test ist entfallen.
+
+**Tagebuch:** Im Kopftext ist ein Satz angepasst („dient der
+Duplikaterkennung und …“ wäre sonst falsch). **Keine** Änderung an Einträgen
+oder Originalprompts.
+
+**Entscheide dokumentiert** (nur normative Stellen; die Überarbeitung des
+Entwurfs bleibt bei den Paketen 2–6):
+- `requirements.md`:
+  - GEN-04 (V4.1), COM-06, COM-07 (fragmentiertes CRLF), COM-08 (nur
+    nicht-leere Requests)
+  - KOMP-01/02 (NBA und originale RobiAPI)
+  - NFR-02/03 mit Grenzwerten, neu NFR-10 (≥ 25 Updates/s bei 30 Hz) und
+    NFR-11 (Messbedingungen)
+  - ANN-01/02 bestätigt
+- `open_questions.md`:
+  - W-01, W-04, OQ-02 geklärt; W-07 und OQ-01 teilweise geklärt
+  - W-02 und W-03 mit Hinweis auf die NBA-Semantik, weiterhin offen
+- `architecture_decisions.md`: ADR-09 Default V4.1, neu ADR-15
+  (SI/mathematisches System).
+- `architecture.md`: §3.1 auf ADR-15 umgestellt, mit Hinweis auf die
+  verbleibenden mm-Beispiele (Paket 4); §6 W-01 festgelegt.
+- `problem_decomposition.md`, `implementation_plan.md`: W-01-Bezüge
+  aktualisiert.
+- `review_findings.md`: Entscheide und Paketstatus.
+- `CLAUDE.md`: Robotermodell, SI, Performance-Abnahme, keine
+  Duplikaterkennung, Codeblöcke im Tagebuch schliessen.
+- `README.md`: Windows-Hinweis zum Hook.
+
+### Betroffene Dateien
+
+- `.claude/hooks/prompt_diary.py` (überarbeitet)
+- `tests/test_prompt_diary_hook.py` (überarbeitet)
+- `docs/prompt_diary.md` (ein Satz im Kopftext, Eintrag 005)
+- `docs/requirements.md`, `docs/open_questions.md`,
+  `docs/architecture_decisions.md`, `docs/architecture.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/review_findings.md`
+- `CLAUDE.md`, `README.md`
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, System-Python 3.15.2 und `.venv` Python 3.12.16.
+
+- Doctests Hook: `77 passed` (3.15.2) bzw. `77 passed and 0 failed` (3.12.16).
+- Unittests: `Ran 16 tests … OK` mit beiden Python-Versionen.
+- **Gegenprobe:** Die 16 neuen Tests gegen den **alten** Hook-Code ergeben
+  `FAILED (failures=9)`. Die 9 Regressionstests erkennen also die alten
+  Fehler (F-08 ×2, F-09, F-10 ×4, Verify-Robustheit ×2). Die 7 Basistests
+  bestehen in beiden Versionen.
+- **Unverändertheit:** Alle 5 Originalprompts, mit dem neuen Code extrahiert,
+  sind identisch mit dem Snapshot aus dem alten Code (`True`). `diff`
+  Tagebuch vorher/nachher zeigt nur den einen Kopftext-Satz (Zeile 15).
+- `prompt_diary.py --verify` → `OK`.
+- AST-Prüfung: keine Funktion oder Klasse im Hook ohne Doctest.
+- Querverweis-Prüfung der Dokumente: keine undefinierten W/OQ-, ADR- oder
+  Anforderungs-IDs, keine doppelten Anforderungs-IDs.
+- **Nicht getestet:** natives Windows (nur Fake-`msvcrt`). Live-Auslösung
+  des **neuen** Hook-Codes durch Claude Code: folgt mit dem nächsten Prompt
+  (erwartet: Eintrag 006).
+- **Nachtrag (Prompt 006):** Live-Auslösung des neuen Hook-Codes
+  verifiziert. Beim Absenden von Prompt 006 meldete Claude Code «… als
+  Prompt 006 … erfasst», Eintrag 006 wurde angelegt, `--verify` → `OK`.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Erster Entwurf von `_heading_number` enthielt eine überflüssige
+  Doppelprüfung (`fullmatch(...) or match(...)`). Vor dem ersten Testlauf
+  vereinfacht.
+- Beim Entwurf zeigte sich ein **neues Risiko**, das durch die Korrektur
+  selbst entsteht: Ein nicht geschlossener Codeblock würde alle folgenden
+  Einträge unsichtbar machen. Abgefangen durch eine zusätzliche Prüfung in
+  `--verify` und eine Regel in `CLAUDE.md`.
+- Keine fehlgeschlagenen Testläufe mit dem neuen Code. Weil alle Tests auf
+  Anhieb grün waren, wurde mit der Gegenprobe gegen den alten Code geprüft,
+  dass die Tests überhaupt etwas prüfen.
+
+### Korrekturen und Erkenntnisse
+
+- „Alle Tests grün“ beweist allein nichts. Erst die Gegenprobe gegen den
+  alten Code belegt, dass die Regressionstests die Fehler erkennen.
+- Testbarkeit verbessert, indem Umgebung, Pfad und Zeit als Parameter
+  übergeben werden. Dasselbe Prinzip wird für das Model gelten (Zeit wird
+  übergeben, ADR-05).
+- Paketgrenzen eingehalten: Die Entscheide sind an den normativen Stellen
+  dokumentiert, die eigentliche Überarbeitung des Entwurfs (SI-Beispiele,
+  Splitter-Design, Nebenläufigkeit) bleibt bei den Paketen 2–6.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 006 – Sensorsemantik festgelegt, Paket 2 (Zeilentrenner-Entwurf)
+
+<!-- prompt-meta: {"number": 6, "sha256": "3fc2cd26d812a4c778cd5eee4f8c8beeb5eefdb81dd6645ccbab998a70ee337f", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-04T18:45:47+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-04 18:45:47 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+Folgende Entscheidungen werden getroffen:
+
+**W-02 – Distanzsensoren:**
+- ToF-Semantik gemäss Robi V4.1.
+- Kleine Werte entsprechen einer kleinen Distanz zum Hindernis.
+- Grosse Werte entsprechen einer grossen Distanz zum Hindernis.
+- Messbereich und Maximalwert bleiben vorerst offen und konfigurierbar.
+
+**W-03 – Bodensensoren:**
+- Die Semantik richtet sich nach RobiV0_Abgabe.ipynb.
+- Werte unter 400 entsprechen einem hellen Untergrund.
+- Werte ab 400 entsprechen einem dunklen Untergrund.
+- Grüne Bodenmarkierungen werden als dunkel erkannt.
+- Die konkreten Sensorwerte und Kennlinien bleiben konfigurierbar.
+
+Unterscheide weiterhin zwischen festgelegten Anforderungen und physikalischen Parametern, die noch am Originalsimulator validiert werden müssen.
+
+Aktualisiere die betroffenen Requirements und offenen Fragen.
+
+**Paket 2 wird freigegeben.**
+
+Berücksichtige beim Entwurf des Protokoll-Zeilentrenners insbesondere folgende Fälle:
+
+- CR, LF und CRLF als Zeilenende.
+- CRLF über mehrere TCP-Pakete verteilt.
+- Mehrere Requests innerhalb eines TCP-Pakets.
+- Einzelne Requests über mehrere TCP-Pakete verteilt.
+- Leere Zeilen.
+- Unvollständige Requests im Puffer.
+- Begrenzung der maximalen Puffergrösse.
+
+Halte die Lösung möglichst einfach und trenne die Protokolllogik vollständig von der Netzwerkkommunikation.
+
+Halte dich an die Vorgaben in CLAUDE.md und dokumentiere den Prompt, die Umsetzung sowie die tatsächlichen Testergebnisse im Prompt-Tagebuch.
+
+Beginne noch nicht mit Paket 3 oder M0.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. Entscheide zu W-02 (ToF: klein = nah, Messbereich konfigurierbar) und
+   W-03 (Boden gemäss NBA: < 400 hell, ≥ 400 dunkel, Grün = dunkel)
+   in Requirements und offenen Fragen festhalten. Dabei **festgelegte
+   Anforderungen** von **physikalischen Parametern** trennen, die noch am
+   Originalsimulator validiert werden müssen.
+2. **Paket 2:** Entwurf des Protokoll-Zeilentrenners. Fälle: CR/LF/CRLF,
+   fragmentiertes CRLF, mehrere Requests pro Paket, Request über mehrere
+   Pakete, leere Zeilen, unvollständige Requests, Puffergrenze. Möglichst
+   einfach, Logik vollständig getrennt vom Netzwerk.
+3. Kein Paket 3, kein M0.
+
+### Umsetzung durch die KI
+
+**Sensorsemantik (W-02/W-03):**
+- `requirements.md`:
+  - SEN-06, SEN-07, SEN-08 als explizite Anforderungen (Typ E)
+  - neuer Abschnitt §7 **„Physikalische Parameter (konfigurierbar, am
+    Originalsimulator zu validieren)“** mit PAR-01…PAR-08: festgelegter
+    Rahmen und offener Zahlenwert getrennt ausgewiesen
+  - neues Präfix `PAR`, ANN-04 teilweise und ANN-05 ganz bestätigt
+- `open_questions.md`: W-02 und W-03 geklärt; OQ-04 und OQ-05 teilweise
+  geklärt (Verweis auf PAR).
+- `robi_api.md` §4.1 und `architecture.md` §6 nachgeführt.
+
+**Paket 2 (Entwurf, kein Produktivcode):**
+- **Kernidee:** Weil leere Zeilen keine Requests sind (Entscheid Prompt 005),
+  genügt es, an **jedem** CR und **jedem** LF zu trennen und leere Zeilen zu
+  verwerfen. CRLF ergibt so genau eine Zeile, auch fragmentiert. Der im
+  Review vorgeschlagene Zustand „CR anhängig“ ist **nicht nötig** (KISS).
+- Reine Funktion `split_lines(rest, data, max_line_bytes) -> (lines, rest)`
+  mit `LineTooLongError`:
+  - trennt auf Byte-Ebene, danach UTF-8-Dekodierung mit Ersetzung
+  - entfernt umgebenden Leerraum
+  - begrenzt Zeile und Rest auf 1024 Bytes
+  Die Session hält nur `rest` und schreibt **pro Zeile genau eine Antwort**.
+- **Validierung als Wegwerf-Prototyp im Scratchpad** (nicht im Repo):
+  - Doctests für alle geforderten Fälle
+  - Eigenschaftstest: 2000 zufällige Ströme mit Paketaufteilung (ein Paket,
+    zufällige Stücke, Byte für Byte)
+  - Ende-zu-Ende-Prüfung mit Wegwerf-asyncio-Server, Raw-Socket und
+    Original-`RobiAPI`
+- Dokumentiert:
+  - `architecture.md` §3.2.1: Aufteilung Logik/Netzwerk, Regeln,
+    Referenzcode **wörtlich aus dem validierten Prototyp**, Falltabelle
+  - neu ADR-16 (vorgeschlagen)
+  - `test_strategy.md` §4.1: 8 explizite Fälle und Eigenschaftstest;
+    §4.2: Fragmentierung, Regression „Antwortverschiebung“, zu lange Zeile
+  - `problem_decomposition.md` 2.2.1/2.2.2
+  - `robi_api.md` §3.1
+  - neu COM-14 (Zeilenlänge)
+  - neu OQ-28 (Verhalten bei zu langer Zeile: Vorschlag Verbindung schliessen)
+  - `review_findings.md`: Paket 2 erledigt
+  - `CLAUDE.md`: Regel zu nicht-leeren Requests
+
+### Betroffene Dateien
+
+- `docs/requirements.md`, `docs/open_questions.md`, `docs/robi_api.md`,
+  `docs/architecture.md`, `docs/architecture_decisions.md`,
+  `docs/problem_decomposition.md`, `docs/test_strategy.md`,
+  `docs/review_findings.md`, `CLAUDE.md`
+- `docs/prompt_diary.md` (Eintrag 006, Nachtrag in Eintrag 005)
+- Kein Code im Repository geändert. Der Prototyp liegt nur im Scratchpad.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, Python 3.15.2 (System) und 3.12.16 (`.venv`).
+
+- **Prototyp-Doctests,** erster Lauf: `14 passed and 2 failed` (siehe
+  Fehlerabschnitt). Nach der Korrektur: `15 passed` (3.15.2) bzw.
+  `15 passed and 0 failed` (3.12.16).
+- **Eigenschaftstest:** `Eigenschaftstest OK: 2000 zufaellige Stroeme
+  (Seed 42), je 1 Paket, zufaellige Stuecke und Byte fuer Byte`.
+- **Ende-zu-Ende (Wegwerf-Server):**
+  - Raw-Client mit CRLF auf zwei Paketen und Request Byte für Byte:
+    `2 Requests -> 2 Antwortzeilen: b'\r\n11 22 33 44 55 66 77 88 99 10\r\n'`
+  - Original-`RobiAPI` nach `drive` + `getDistSensorValues`:
+    `[11, 22, 33, 44, 55, 66, 77, 88, 99, 10]`, also keine Verschiebung
+- **Dokument = Prototyp:** Der Codeblock aus `architecture.md` §3.2.1,
+  extrahiert und verglichen, ergibt `True`. Seine Doctests direkt ausgeführt:
+  `15 passed`.
+- Querverweise (W/OQ, ADR, Anforderungen inkl. PAR): keine undefinierten
+  IDs, keine Duplikate. Kein ungeschlossener Codeblock in den Dokumenten.
+- Hook: `Ran 16 tests … OK`, `--verify` → `OK`.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Fehlgeschlagene Doctests im Prototyp:** Die erwartete Ausgabe
+  `LineTooLongError: …` passte nicht. Python gibt bei selbst definierten
+  Exceptions den Modulpfad aus (`line_splitter_spec.LineTooLongError`). Der
+  Pfad hängt vom Modulnamen ab und wäre im späteren Paket
+  (`robiemu.controller.tcp.protocol`) wieder anders.
+  **Korrektur:** Die Exception im Doctest mit `try/except` abfangen und
+  nur die Meldung ausgeben. Das ist modulunabhängig. Im Hook war das kein
+  Problem, weil dort die eingebaute `ValueError` verwendet wird.
+- Die Logik selbst war beim ersten Lauf korrekt: Der Eigenschaftstest war
+  sofort grün.
+
+### Korrekturen und Erkenntnisse
+
+- Eine frühere **Anforderungsentscheidung** (leere Zeilen unbeantwortet)
+  vereinfacht den **Entwurf** erheblich: Der Zustandsautomat aus dem eigenen
+  Review-Vorschlag entfällt. Erst Anforderungen klären, dann entwerfen,
+  zahlt sich aus.
+- Ein Eigenschaftstest über viele Paketaufteilungen ist für Stream-Parser
+  aussagekräftiger als einzelne Beispiele. Er wird deshalb in die
+  Teststrategie übernommen.
+- Wird Referenzcode in Dokumente kopiert, braucht es eine Gleichheitsprüfung
+  gegen den getesteten Code. Sonst laufen Dokument und Implementierung
+  auseinander.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 007 – Review-Pakete 3–6 abgeschlossen, M0 mit minimalem Webserver
+
+<!-- prompt-meta: {"number": 7, "sha256": "ddabfed81847b98bd52ba323e7f59457e4058b8f1562af586bf9c0433b0e2d1b", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T13:46:44+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 13:46:44 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+Die Planungsphase ist ausreichend fortgeschritten. Ich möchte nun mit der Implementierung beginnen.
+
+Schliesse die noch offenen Review-Pakete mit den bereits getroffenen Entscheidungen ab. Weitere Detailfragen, welche die Implementierung von M0 nicht beeinflussen, werden erst beim jeweiligen Meilenstein geklärt.
+
+Beginne anschliessend mit M0 und erweitere diesen Meilenstein um einen minimalen, lauffähigen Webserver:
+
+- Python-Projektstruktur gemäss MVC-Architektur erstellen.
+- pyproject.toml und Abhängigkeiten konfigurieren.
+- FastAPI-Webserver mit uvicorn implementieren.
+- Statische HTML-, CSS- und JavaScript-Dateien ausliefern.
+- Eine einfache RobiEmu-Startseite erstellen.
+- Einen minimalen WebSocket-Endpunkt zur Überprüfung der Kommunikation implementieren.
+- Start der Anwendung über `python -m robiemu` ermöglichen.
+- pytest, Doctests und Architekturtests konfigurieren.
+- Bestehende Prompt-Tagebuch-Tests integrieren.
+- README um Installation und Start der Anwendung ergänzen.
+
+Es soll noch keine Roboterphysik, Sensorberechnung oder vollständige Benutzeroberfläche implementiert werden.
+
+Halte dich an die bestehende Architektur und die Vorgaben in CLAUDE.md. Aktualisiere den Implementierungsplan entsprechend der Erweiterung von M0.
+
+Führe die Tests aus und dokumentiere deren tatsächliche Ergebnisse sowie den Prompt im Prompt-Tagebuch.
+
+Nach Abschluss möchte ich die Webapp lokal starten, im Browser öffnen und überprüfen können.
+
+Beginne noch nicht mit M1.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. Offene Review-Pakete (3–6) mit den bereits getroffenen Entscheidungen
+   abschliessen. Detailfragen, die M0 nicht beeinflussen, werden beim
+   jeweiligen Meilenstein geklärt.
+2. **M0 erweitert umsetzen:**
+   - MVC-Projektstruktur, `pyproject.toml` mit Abhängigkeiten
+   - FastAPI und uvicorn, statische Startseite (HTML/CSS/JS)
+   - minimaler WebSocket-Endpunkt
+   - Start über `python -m robiemu`
+   - pytest mit Doctests und Architekturtests, Hook-Tests integriert
+   - README mit Installation und Start
+   - Implementierungsplan aktualisieren
+3. Keine Physik, keine Sensoren, keine vollständige Oberfläche, kein M1.
+   Die Webapp soll lokal startbar und im Browser prüfbar sein.
+
+### Umsetzung durch die KI
+
+**Review-Pakete (nur Dokumente):**
+- **Paket 3 (F-02/F-03):** Regeln R1–R4 gegen Race Conditions an
+  `await`-Punkten, Zustellung pro Browser mit Warteschlange der Grösse 1
+  („latest wins“) und Sende-Timeout. Betrifft architecture.md §4,
+  ADR-02/ADR-07, test_strategy §4.2/§4.3 und CLAUDE.md.
+- **Paket 4 (F-01):** Signaturen in SI, Umrechnungstabelle an den
+  Schnittstellen, Snapshot- und Szenenbeispiele in m/rad (architecture.md
+  §3.1/§3.3/§3.4). In problem_decomposition.md heisst die Funktion jetzt
+  `speed_to_velocity` statt `speed_to_mm_per_s`.
+- **Paket 5 (F-06):** Unbelegte Leistungsaussagen durch Messwerte bzw. als
+  Hypothese ersetzt. KOMP-05 und robi_api.md §7 enthalten die gemessene
+  Basislinie. Messpflicht für NFR-02/03/10 in M8 und M10.
+- **Paket 6 (F-04/F-07):** M7 in M7a (Befehlsschicht) und M7b
+  (TCP-Protokoll) geteilt, M9 hängt nur von M7a ab. Die Doctest-Pflicht gilt
+  für alle Definitionen inkl. privater; die Ausnahmen sind abschliessend
+  aufgezählt.
+
+**M0 (Code):**
+- `pyproject.toml`:
+  - src-Layout, Python ≥ 3.12
+  - Laufzeit: `fastapi`, `uvicorn[standard]`; Dev: `pytest`, `httpx2`
+  - pytest: Doctests in `tests`, `src` und `.claude/hooks`; E2E-Marker
+    standardmässig ausgeschlossen
+- Pakete: `robiemu.model` (leer, mit Regeln im Docstring),
+  `controller.tcp` (Platzhalter für M7b/M8), `controller.web`,
+  `view/static`.
+- `config.py`: `Settings`, `port_number`, `parse_args` (rein, Doctests).
+- `controller/web/messages.py`: `hello_message`, `error_message`, `_decode`,
+  `handle_client_message` (rein, Doctests; `ping` → `pong` mit
+  unveränderter `id`).
+- `controller/web/app.py`: FastAPI-App, WebSocket `/ws`, statische View
+  unter `/`.
+- `app.py` (Composition Root), `__main__.py` (`python -m robiemu`, auch als
+  Konsolenbefehl `robiemu`).
+- View:
+  - `index.html` mit Platzhalter für die Simulation und Panel „Verbindung
+    zum Server“
+  - `css/style.css` mit Farbvariablen Grün/Lila
+  - `js/connection.js` (WebSocket mit automatischem Neuverbinden)
+  - `js/main.js` (Status, Version, Ping-Umlaufzeit)
+- Tests:
+  - `tests/architecture/rules.py` (AST-Regeln mit Doctests) und
+    `test_architecture.py`: Model-Importe, Doctest-Pflicht inkl. privater
+    Funktionen, je mit eingebauter Gegenprobe, Gültigkeit der Ausnahmeliste
+  - `tests/integration/test_web_app.py`: Startseite, CSS/JS, 404, WebSocket
+    `hello`/`ping`, ungültige Nachricht ohne Verbindungsabbruch
+  - `tests/integration/test_startup.py`: `python -m robiemu` als Prozess,
+    Startseite per HTTP
+- Installation: `pip install -e ".[dev]"` in `.venv`.
+- Dokumentation: README (Architektur, Struktur, Installation, Start, Tests),
+  CLAUDE.md (Testbefehle, Regeln), Implementierungsplan (M0 erweitert und
+  abgeschlossen), ADR-12/test_strategy (`httpx2`), review_findings
+  (alle Pakete abgeschlossen).
+
+### Betroffene Dateien
+
+- Neu: `pyproject.toml`
+- Neu, Python: `src/robiemu/__init__.py`, `__main__.py`, `app.py`,
+  `config.py`, `model/__init__.py`, `controller/__init__.py`,
+  `controller/tcp/__init__.py`, `controller/web/__init__.py`,
+  `controller/web/app.py`, `controller/web/messages.py`
+- Neu, View: `src/robiemu/view/static/index.html`, `css/style.css`,
+  `js/connection.js`, `js/main.js`
+- Neu, Tests: `tests/architecture/rules.py`,
+  `tests/architecture/test_architecture.py`,
+  `tests/integration/test_web_app.py`, `tests/integration/test_startup.py`
+- Geändert: `README.md`, `CLAUDE.md`, `docs/architecture.md`,
+  `docs/architecture_decisions.md`, `docs/implementation_plan.md`,
+  `docs/problem_decomposition.md`, `docs/requirements.md`,
+  `docs/robi_api.md`, `docs/test_strategy.md`, `docs/review_findings.md`,
+  `docs/prompt_diary.md`
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0, fastapi
+0.165.1, starlette 1.10.0, uvicorn 0.55.0, httpx2 2.18.0.
+
+- **Erster pytest-Lauf:** Sammelfehler (`SyntaxError` in
+  `tests/architecture/rules.py`, siehe Fehlerabschnitt).
+- **Nach Korrektur:** `70 passed, 2 warnings`. Gesammelt wurden:
+  - 22 Doctests aus `.claude/hooks/prompt_diary.py`
+  - 16 Hook-Tests
+  - 12 Architekturtests und 4 Doctests in `rules.py`
+  - 7 Web-Integrationstests und 1 Starttest
+  - 4 Doctests in `config.py` und 4 in `messages.py`
+- **Nach Umstellung auf `httpx2`:** `70 passed, 1 warning`. Die
+  verbleibende Warnung kommt aus FastAPIs eigenem Code (`opentelemetry._logs`
+  veraltet), nicht aus RobiEmu. Danach wurde `httpx` deinstalliert;
+  `pip check` → `No broken requirements found`; erneut `70 passed`.
+- **Gegenprobe Architekturtests:** Eine temporäre Datei
+  `model/_gegenprobe.py` mit `import fastapi`, `from asyncio import sleep` und
+  einer Funktion ohne Doctest ergab `2 failed, 16 passed`:
+  - `assert ['fastapi', 'asyncio'] == []`
+  - `assert ['_ohne_doctest'] == []`
+
+  Nach dem Entfernen: `16 passed`.
+- **JavaScript:** `node --check` für `connection.js` und `main.js` OK.
+  `websocketUrl` liefert `ws://127.0.0.1:8000/ws` bzw. `wss://x.ch/ws`.
+- **Live-Start** `python -m robiemu --http-port 8765`:
+  - HTTP `/` 200 `text/html`, `/css/style.css` 200 `text/css`, beide JS-Dateien
+    200 `text/javascript`, `/fehlt` 404
+  - Echter WebSocket-Client: `hello` korrekt, 200 Pings mit Median 0.055 ms
+    und Maximum 0.291 ms (nur Information, kein Abnahmekriterium), ungültige
+    Nachricht → `error`
+  - Server-Log sauber gestartet und beendet
+- **Browser (headless Chromium):** Der Screenshot der Startseite zeigt
+  WebSocket „verbunden“, „RobiEmu 0.1.0“, Ping 1.8 ms und 4 Pongs. Die
+  Darstellung entspricht dem Entwurf.
+- `prompt_diary.py --verify` → `OK`.
+- Querverweise in allen Dokumenten: keine undefinierten IDs, keine offenen
+  Codeblöcke.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **SyntaxError in eigenem Testcode:** Das Doctest-Beispiel in
+  `definitions_without_doctest` enthielt `"""` innerhalb eines
+  `"""`-Docstrings. Der Docstring endete dadurch vorzeitig, und pytest
+  brach beim Sammeln ab. Korrektur: einfache Anführungszeichen im Beispiel.
+- **Veraltete Abhängigkeit:** Die geplante Dev-Abhängigkeit `httpx`
+  (ADR-12, Prompt 003) wird von der installierten Starlette-Version für den
+  TestClient als veraltet gemeldet. Umgestellt auf `httpx2`, Dokumente
+  nachgeführt.
+- Keine Halluzinationen festgestellt. Alle Ergebnisse oben stammen aus
+  ausgeführten Befehlen.
+
+### Korrekturen und Erkenntnisse
+
+- Die Gegenprobe gehört zu jeder Prüfregel. Deshalb haben die
+  Architekturtests eingebaute Negativbeispiele, und die echte Gegenprobe mit
+  einer eingeschleusten Datei wurde ausgeführt.
+- Die Doctest-Pflicht ist jetzt ein automatischer Test und nicht nur eine
+  Regel im Dokument. Neue Module ohne Doctests fallen sofort auf.
+- Die Reihenfolge in FastAPI ist relevant: Die statische View unter `/` muss
+  nach der WebSocket-Route eingehängt werden. Das ist im Code kommentiert.
+- Abhängigkeitsversionen ändern sich. Warnungen beim ersten Lauf ernst
+  nehmen statt sie zu unterdrücken.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 008 – M0-Release: Prüfung vor dem Commit, Commit und Push
+
+<!-- prompt-meta: {"number": 8, "sha256": "666e95bcba3c33001012c91a18f6fba6aeb1089c8fb3255b196a1b2c2e2081b2", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:14:25+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:14:25 +0100
+
+### Originalprompt
+
+```text
+M0 release
+
+
+
+<pasted_content id="f97f">
+Überprüfe vor dem Commit nochmals:
+
+Alle 70 Tests bestehen.
+
+Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+
+Keine Referenzunterlagen, virtuellen Umgebungen oder temporären Testdateien sind im Git-Index enthalten.
+
+Die Abhängigkeiten sind in pyproject.toml vollständig dokumentiert.
+
+Die Entscheidung für httpx2 ist nachvollziehbar begründet.
+
+M0 ist im Implementierungsplan als abgeschlossen markiert.
+</pasted_content id="f97f">
+
+
+Erstelle nach der Prüfung den Git-Commit und pushe to main oringin
+```
+
+### Ziel des Prompts
+
+M0 freigeben. Vor dem Commit prüfen:
+1. Alle 70 Tests bestehen.
+2. Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+3. Keine Referenzunterlagen, virtuellen Umgebungen oder temporären
+   Testdateien sind im Git-Index.
+4. Die Abhängigkeiten sind in `pyproject.toml` vollständig.
+5. Die Entscheidung für `httpx2` ist begründet.
+6. M0 ist im Plan als abgeschlossen markiert.
+
+Danach committen und nach `origin/main` pushen.
+
+### Umsetzung durch die KI
+
+- **Punkt 1:** `pytest` in der Projekt-venv: 70 bestanden. Zusätzlich in
+  einer frischen venv (siehe Punkt 4) ebenfalls 70 bestanden.
+- **Punkt 2:** `prompt_diary.py --verify` → `OK`.
+- **Punkt 3:**
+  - `references/` hat 0 Dateien im Index und ist über `.gitignore:51:
+    /references/` ignoriert. Die Regel hat der Benutzer selbst ergänzt; damit
+    ist die offene Frage aus Prompt 001 faktisch beantwortet.
+  - `.venv/`, `*.egg-info/`, `.pytest_cache/` und `build/` sind ignoriert.
+  - `git add -A --dry-run` ergibt 33 Dateien, nur Quellcode, Tests,
+    Dokumentation und Konfiguration. Kein verdächtiger Dateiname (Suche nach
+    gegenprobe, scratch, tmp, log, png, pyc, cache, venv, egg, .env,
+    settings.local). Die temporäre Gegenprobe-Datei aus Prompt 007 ist nicht
+    vorhanden.
+- **Punkt 4:** Auf zwei Wegen geprüft:
+  - AST-Analyse aller Fremdimporte in `src/`, `tests/` und `.claude/hooks/`:
+    nur `fastapi`, `uvicorn` und `pytest`, alle deklariert. `httpx2` wird
+    indirekt vom TestClient genutzt.
+  - **Frische, leere venv** (Python 3.12.16) mit nicht editierbarer
+    Installation `pip install ".[dev]"`: `pip check` → keine Konflikte, alle
+    4 statischen Dateien im installierten Paket, `pytest` → 70 bestanden.
+- **Punkt 5:** Die Begründung steht in ADR-12 (Konsequenzen: „in M0 statt
+  `httpx`, weil Starlette `httpx` für den TestClient als veraltet markiert“),
+  im Kommentar in `pyproject.toml` und in Tagebucheintrag 007.
+- **Punkt 6:** `implementation_plan.md`: `| **M0** ✅ | **Erweitert
+  (Prompt 007):** …`.
+- **Commit** mit allen 33 Dateien und **Push** nach `origin main` (Ergebnis
+  siehe Nachtrag unten).
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (Eintrag 008)
+- Commit: alle 33 Dateien aus `git add -A` (Liste siehe Prüfung Punkt 3)
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, Python 3.12.16.
+
+- Projekt-venv: `70 passed, 1 warning in 1.75s`
+- Frische venv: `70 passed in 1.71s`, `No broken requirements found`
+- `--verify`: `OK`
+- Die eine Warnung in der Projekt-venv (`opentelemetry._logs` veraltet)
+  stammt aus FastAPI. Die Projekt-venv hat fastapi **0.165.1**, die frische
+  venv bereits **0.165.2**; dort tritt die Warnung nicht auf. Beide haben
+  opentelemetry-api 1.46.1.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Falsche Zwischenaussage der KI:** Nach dem Lauf in der frischen venv
+  erklärte die KI die Warnung zunächst mit einem „Zusatzpaket, das nur in der
+  alten `.venv` installiert ist“. Die Prüfung ergab das Gegenteil:
+  `opentelemetry-api` ist eine Abhängigkeit von FastAPI und in beiden venvs
+  gleich installiert. Der Unterschied liegt in der FastAPI-Patch-Version
+  (0.165.1 vs. 0.165.2). Die Aussage wurde korrigiert, bevor sie in die
+  Dokumentation einging.
+
+### Korrekturen und Erkenntnisse
+
+- Erst eine frische Installation beweist, dass die Abhängigkeiten vollständig
+  sind. Die Entwicklungs-venv kann zufällig zusätzliche Pakete enthalten.
+- Auch Erklärungen für Nebenbefunde müssen geprüft werden, bevor sie
+  festgehalten werden.
 
 ### Manuelle Verifikation durch den Benutzer
 

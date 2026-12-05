@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RobiEmu</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>RobiEmu</h1>
+    <span class="subtitle">Emulator für den Schulroboter Robi</span>
+  </header>
+
+  <main class="layout">
+    <section class="stage" aria-label="Simulationsansicht">
+      <p class="placeholder">Die Simulationsansicht folgt ab Meilenstein M9.</p>
+    </section>
+
+    <aside class="panel" aria-label="Verbindung">
+      <h2>Verbindung zum Server</h2>
+      <dl>
+        <dt>WebSocket</dt>
+        <dd><span id="ws-state" class="badge badge--off">getrennt</span></dd>
+        <dt>Server-Version</dt>
+        <dd id="server-version">–</dd>
+        <dt>Ping (Umlaufzeit)</dt>
+        <dd id="ping-rtt">–</dd>
+        <dt>Pongs empfangen</dt>
+        <dd id="pong-count">0</dd>
+      </dl>
+    </aside>
+  </main>
+
+  <footer class="footer">OST · AI-Assisted Programming · Meilenstein M0</footer>
+</body>
+</html>

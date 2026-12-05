@@ -84,7 +84,7 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 | Modul | Verantwortung |
 |-------|---------------|
 | `commands` | Gemeinsame Befehlsdatentypen (`Drive`, `Turn`, `SetLeftSpeed`, `SetRightSpeed`, `Stop`, `GetSensorValues`, `SetPatternLed`) und `execute(cmd, sim)`. Beide Controller verwenden diese eine Schicht (ADR-06). |
-| `tcp.protocol` | **Rein:** Zeilen aus Bytestrom lösen, Request → `Command` parsen (tolerant), Ergebnis → Antwortzeile formatieren. Unbekanntes → `ProtocolError` → leere Zeile (COM-08). |
+| `tcp.protocol` | **Rein:** Zeilen aus dem Bytestrom lösen (`split_lines`, §3.2.1), Request → `Command` parsen (tolerant), Ergebnis → Antwortzeile formatieren. Unbekanntes → `ProtocolError` → leere Zeile (COM-08). Kein Socket, kein `asyncio`. |
 | `tcp.server` | asyncio-TCP-Server: Verbindungsannahme, Ein-Verbindungs-Regel, Inaktivitäts-Timeout, `stop` beim Trennen, Status an Simulation melden. Enthält keine Protokolllogik. |
 | `web.messages` | **Rein:** WebSocket-JSON ↔ `Command` bzw. UI-Aktion. Snapshot → JSON. |
 | `web.app` | FastAPI-App-Factory: statische Dateien, `/ws`-Endpunkt, Client-Verwaltung für Broadcast. |
@@ -135,8 +135,8 @@ class Simulation:
     def sensor_values(self) -> list[int]: ...              # Länge = Anzahl Sensoren im Profil
 
     # Szene (nur Web)
-    def move_object(self, object_id: str, x: float, y: float) -> None: ...
-    def rotate_object(self, object_id: str, angle_deg: float) -> None: ...
+    def move_object(self, object_id: str, x: float, y: float) -> None: ...      # m
+    def rotate_object(self, object_id: str, heading: float) -> None: ...        # rad
     def remove_object(self, object_id: str) -> None: ...
     def load_scene(self, scene: Scene) -> None: ...
     def reset(self) -> None: ...
@@ -147,9 +147,20 @@ class Simulation:
     def snapshot(self) -> Snapshot: ...                     # unveränderliche Momentaufnahme
 ```
 
-Einheiten im Model: **mm, Sekunden, Grad** an der Schnittstelle, intern Radiant.
-Koordinatensystem: x nach rechts, y nach unten (wie SVG), Winkel 0° = Blick
-nach +x, positiv im Uhrzeigersinn.
+Einheiten und Koordinatensystem (**ADR-15, festgelegt in Prompt 005**):
+**SI-Einheiten** (m, s, rad). Mathematisches System: x nach rechts, **y nach oben**,
+Winkel 0 = Blick nach +x, **positiv gegen den Uhrzeigersinn**. Umrechnungen
+erfolgen **nur an den Schnittstellen**:
+
+| Schnittstelle | Umrechnung | Ort |
+|---------------|-----------|-----|
+| Protokoll `speed` [-100, 100] → Radgeschwindigkeit | `speed / 100 · v_max` (m/s, PAR-07) | `model.robot` |
+| `turn(+speed)` → Drehsinn | Vorzeichen gemäss W-06 / Profil | `model.robot` |
+| Distanz (m) → Sensorwert | Kennlinie (PAR-01/02), Ganzzahl | `model.sensors` |
+| Bodenhelligkeit → Sensorwert | Kennlinie (PAR-04), Ganzzahl | `model.sensors` |
+| Model (y oben) → Bildschirm (y unten) | SVG-Transformation `scale(1, -1)`, reine Darstellung | View |
+
+Snapshot (§3.3) und Szenendateien (§3.4) verwenden ebenfalls SI.
 
 ### 3.2 TCP-Protokoll (Controller ↔ Steuerprogramm)
 
@@ -163,7 +174,7 @@ sequenceDiagram
     participant X as commands.execute
     participant M as Simulation
     P->>S: "getDistSensorValues\r\n"
-    S->>PR: split_lines(buffer) → parse_request(line)
+    S->>PR: split_lines(rest, data) → parse_request(line)
     PR-->>S: GetSensorValues()
     S->>X: execute(cmd, sim)
     X->>M: sensor_values()
@@ -175,6 +186,130 @@ sequenceDiagram
     Note over S,M: Alles in derselben Event-Loop → keine Locks,<br/>Antwort ohne Wartezeit auf den nächsten Sim-Schritt
 ```
 
+### 3.2.1 Zeilentrenner (Paket 2, ADR-16)
+
+**Aufteilung Logik und Netzwerk:**
+
+| Teil | Ort | Aufgabe |
+|------|-----|---------|
+| `split_lines(rest, data, max_line_bytes)` | `tcp.protocol` (rein) | Bytes → vollständige, nicht-leere Zeilen + unvollständiger Rest |
+| `parse_request(line)` / `format_response(result)` | `tcp.protocol` (rein) | Zeile → `Command`, Ergebnis → `"…\r\n"` |
+| Session-Handler | `tcp.server` (I/O) | `data = await reader.read(4096)`, Rest halten, pro Zeile genau eine Antwort schreiben, bei `LineTooLongError` Verbindung schliessen |
+
+**Regeln:**
+1. CR und LF beenden **je** eine Zeile. Leere Zeilen und Zeilen nur mit
+   Leerraum sind keine Requests und werden verworfen (COM-08).
+2. Daraus folgt: CRLF ergibt **genau eine** Zeile, auch wenn CR und LF in
+   verschiedenen Paketen ankommen. Ein Zustand „CR anhängig“ ist **nicht
+   nötig**, weil das LF nur eine leere Zeile erzeugt.
+3. Es wird auf Byte-Ebene getrennt und erst danach dekodiert (UTF-8,
+   ungültige Bytes werden ersetzt). Mehrbyte-Zeichen über Paketgrenzen
+   bleiben damit korrekt.
+4. Länge begrenzt (COM-14): Jede Zeile **und** der unvollständige Rest
+   ≤ `max_line_bytes` (Default 1024). Sonst `LineTooLongError` → Verbindung
+   schliessen (Vorschlag, OQ-28).
+5. Invariante der Sitzung: **pro zurückgegebener Zeile genau eine Antwort.**
+
+**Referenzentwurf** (validiert als Prototyp mit Python 3.12 und 3.15: 15
+Doctests sowie ein Eigenschaftstest mit 2000 zufälligen Strömen in beliebiger
+Paketaufteilung; wird in M7b nach `controller/tcp/protocol.py` übernommen):
+
+```python
+import re
+
+MAX_LINE_BYTES = 1024
+_TERMINATOR = re.compile(rb"[\r\n]")
+
+
+class LineTooLongError(ValueError):
+    """Eine Zeile bzw. der unvollstaendige Rest ueberschreitet ``max_line_bytes``."""
+
+
+def split_lines(
+    rest: bytes, data: bytes, max_line_bytes: int = MAX_LINE_BYTES
+) -> tuple[list[str], bytes]:
+    """Zerlegt empfangene Bytes in vollstaendige, nicht-leere Request-Zeilen.
+
+    ``rest`` ist der unvollstaendige Rest des vorherigen Aufrufs, ``data`` die
+    neu empfangenen Bytes. CR und LF beenden je eine Zeile; leere bzw. nur
+    aus Leerraum bestehende Zeilen werden verworfen. Dadurch ergibt CRLF genau
+    eine Zeile – auch wenn CR und LF in verschiedenen Paketen ankommen.
+
+    CR, LF und CRLF als Zeilenende:
+
+    >>> split_lines(b"", b"stop\\rstop\\nstop\\r\\n")
+    (['stop', 'stop', 'stop'], b'')
+
+    CRLF ueber zwei TCP-Pakete verteilt (keine Zusatzzeile):
+
+    >>> lines, rest = split_lines(b"", b"drive 10\\r")
+    >>> lines, rest
+    (['drive 10'], b'')
+    >>> split_lines(rest, b"\\n")
+    ([], b'')
+
+    Mehrere Requests in einem Paket:
+
+    >>> split_lines(b"", b"drive 10\\r\\ngetDistSensorValues\\r\\n")
+    (['drive 10', 'getDistSensorValues'], b'')
+
+    Ein Request ueber mehrere Pakete verteilt (unvollstaendiger Rest):
+
+    >>> lines, rest = split_lines(b"", b"getDist")
+    >>> lines, rest
+    ([], b'getDist')
+    >>> split_lines(rest, b"SensorValues\\r\\n")
+    (['getDistSensorValues'], b'')
+
+    Leere Zeilen und Zeilen nur mit Leerraum sind keine Requests:
+
+    >>> split_lines(b"", b"\\r\\n\\n  \\t \\r\\n")
+    ([], b'')
+
+    Umgebender Leerraum wird entfernt:
+
+    >>> split_lines(b"", b"  drive  5 \\r\\n")
+    (['drive  5'], b'')
+
+    Mehrbyte-UTF-8 ueber Paketgrenzen; ungueltige Bytes werden ersetzt:
+
+    >>> lines, rest = split_lines(b"", "x\\u00e4".encode()[:2])
+    >>> split_lines(rest, "x\\u00e4\\n".encode()[2:])
+    (['x\\xe4'], b'')
+    >>> split_lines(b"", b"\\xff\\n")
+    (['\\ufffd'], b'')
+
+    Begrenzung der Puffergroesse (Rest und vollstaendige Zeilen):
+
+    >>> split_lines(b"", b"x" * 4, max_line_bytes=4)
+    ([], b'xxxx')
+    >>> for data in (b"x" * 5, b"x" * 5 + b"\\n"):
+    ...     try:
+    ...         split_lines(b"", data, max_line_bytes=4)
+    ...     except LineTooLongError as exc:
+    ...         print(exc)
+    Zeile laenger als 4 Bytes
+    Zeile laenger als 4 Bytes
+    """
+    *complete, new_rest = _TERMINATOR.split(rest + data)
+    if any(len(part) > max_line_bytes for part in (*complete, new_rest)):
+        raise LineTooLongError(f"Zeile laenger als {max_line_bytes} Bytes")
+    lines = (part.decode("utf-8", errors="replace").strip() for part in complete)
+    return [line for line in lines if line], new_rest
+```
+
+**Abgedeckte Fälle** (Doctests oben; Prüfliste in test_strategy §4.1):
+
+| Fall | Ergebnis |
+|------|----------|
+| CR, LF, CRLF als Zeilenende | je eine Zeile |
+| CRLF über zwei Pakete (`…\r` + `\n`) | eine Zeile, keine Zusatzantwort |
+| mehrere Requests in einem Paket | mehrere Zeilen in Reihenfolge |
+| Request über mehrere Pakete | Rest wird gehalten, Zeile erst bei Zeilenende |
+| leere Zeilen / nur Leerraum | verworfen, keine Antwort |
+| unvollständiger Request im Puffer | bleibt als `rest` erhalten |
+| Puffer > `max_line_bytes` | `LineTooLongError` |
+
 ### 3.3 WebSocket-Vertrag (Controller ↔ View)
 
 **Server → Browser** (`type: "snapshot"`, ca. 30 Hz, vollständiger Zustand, ADR-07):
@@ -184,21 +319,21 @@ sequenceDiagram
   "type": "snapshot",
   "time": 12.34,
   "robot": {
-    "x": 500.0, "y": 400.0, "heading": 90.0,
+    "x": 0.500, "y": 0.400, "heading": 1.5708,
     "left_speed": 10, "right_speed": 10,
     "encoders": [1234, 1230],
     "pattern_leds": [[0,1,0],[0,0,0],[1,1,1],[0,0,0]],
     "sensors": [
-      {"index": 0, "kind": "floor",    "value": 120, "x": 520.0, "y": 380.0},
-      {"index": 2, "kind": "distance", "value": 350, "x": 510.0, "y": 370.0,
-       "hit": {"x": 510.0, "y": 20.0}}
+      {"index": 0, "kind": "floor",    "value": 120, "x": 0.520, "y": 0.420},
+      {"index": 2, "kind": "distance", "value": 350, "x": 0.510, "y": 0.430,
+       "hit": {"x": 0.510, "y": 0.780}}
     ],
-    "outline": [[...], [...]]
+    "outline": [[0.45, 0.35], [0.55, 0.35], [0.55, 0.45], [0.45, 0.45]]
   },
   "scene": {
-    "arena": {"width": 2000, "height": 1500},
-    "obstacles": [{"id": "o1", "shape": {"type": "circle", "cx": 300, "cy": 300, "r": 80}, "color": "#9b59b6"}],
-    "markings":  [{"id": "m1", "shape": {"type": "polygon", "points": [[...]]}, "color": "#2ecc71"}]
+    "arena": {"width": 2.0, "height": 1.5},
+    "obstacles": [{"id": "o1", "shape": {"type": "circle", "cx": 0.3, "cy": 0.3, "r": 0.08}, "color": "#9b59b6"}],
+    "markings":  [{"id": "m1", "shape": {"type": "polygon", "points": [[1.0, 0.2], [1.4, 0.2], [1.2, 0.6]]}, "color": "#2ecc71"}]
   },
   "connection": {"state": "idle", "tcp_port": 3000, "peer": null},
   "paused": false
@@ -210,8 +345,8 @@ sequenceDiagram
 | `type` | Felder | Wirkung |
 |--------|--------|---------|
 | `command` | `name` (`drive`/`turn`/`setLeftDriveSpeed`/`setRightDriveSpeed`/`stop`/`setPatternLED`), `args` | gleiche Befehlsschicht wie TCP ⚑ OQ-25 |
-| `move_object` | `id`, `x`, `y` | Objekt oder Robi (`id: "robot"`) verschieben |
-| `rotate_object` | `id`, `angle` | drehen |
+| `move_object` | `id`, `x`, `y` (m, Model-Koordinaten) | Objekt oder Robi (`id: "robot"`) verschieben |
+| `rotate_object` | `id`, `heading` (rad) | drehen |
 | `remove_object` | `id` | Hindernis bzw. Markierung entfernen |
 | `set_paused` | `paused` | Simulation anhalten/fortsetzen (z. B. beim Ziehen des Robi) |
 | `reset` | – | Startzustand der Szene |
@@ -225,10 +360,10 @@ beantwortet. Die Verbindung bleibt bestehen.
 ```json
 {
   "name": "kante_folgen",
-  "arena": {"width": 2000, "height": 1500},
-  "robot_start": {"x": 300, "y": 750, "heading": 0},
-  "markings":  [{"id": "dunkel", "shape": {"type": "rect", "x": 1000, "y": 0, "w": 1000, "h": 1500}, "color": "#2ecc71"}],
-  "obstacles": [{"id": "wand", "shape": {"type": "rect", "x": 0, "y": 0, "w": 2000, "h": 20}, "color": "#9b59b6"}]
+  "arena": {"width": 2.0, "height": 1.5},
+  "robot_start": {"x": 0.3, "y": 0.75, "heading": 0.0},
+  "markings":  [{"id": "dunkel", "shape": {"type": "rect", "x": 1.0, "y": 0.0, "w": 1.0, "h": 1.5}, "color": "#2ecc71"}],
+  "obstacles": [{"id": "wand", "shape": {"type": "rect", "x": 0.0, "y": 0.0, "w": 2.0, "h": 0.02}, "color": "#9b59b6"}]
 }
 ```
 
@@ -238,16 +373,35 @@ beantwortet. Die Verbindung bleibt bestehen.
 flowchart TB
     subgraph Loop["asyncio-Event-Loop (uvicorn)"]
         T1["Task: Sim-Loop<br/>fester Schritt dt = 10 ms<br/>Akkumulator gegen Wanduhr"]
-        T2["Task: Broadcast<br/>alle ~33 ms snapshot() → alle WS"]
+        T2["Task: Broadcast<br/>alle ~33 ms snapshot() → Queue je Client"]
+        T5["Task je WS-Client: Sender<br/>Queue maxsize=1, latest wins"]
         T3["TCP-Server<br/>pro Verbindung ein Handler-Task"]
         T4["FastAPI<br/>HTTP + WS-Handler"]
     end
     T1 & T2 & T3 & T4 --> SIM[(Simulation)]
+    T2 -. put_nowait .-> T5
 ```
 
-- **Eine Event-Loop, keine Threads (ADR-02, ADR-03):** Alle Zugriffe auf die
-  Simulation erfolgen sequenziell. Es braucht keine Locks, und Race Conditions
-  sind ausgeschlossen.
+- **Eine Event-Loop, keine Threads (ADR-02, ADR-03):** Jeder einzelne
+  Model-Aufruf ist **atomar**, weil die Model-API synchron ist (kein `await`).
+  Im Model braucht es deshalb keine Locks. Race Conditions sind aber an
+  `await`-Punkten **möglich** (F-02). Sie werden durch folgende Regeln
+  vermieden:
+  - **R1:** Die Model-API ist vollständig synchron. Ein Controller-Befehl
+    führt Lesen und abhängiges Schreiben ohne `await` dazwischen aus.
+  - **R2:** Prüfung und Belegung der TCP-Sitzung (nur eine Verbindung,
+    COM-09) erfolgen ohne `await` dazwischen.
+  - **R3:** Der Broadcast erzeugt den Snapshot **einmal** pro Tick
+    (unveränderlich) und iteriert über eine **Kopie** der Client-Menge.
+  - **R4:** Der TCP-Handler gibt nach spätestens N verarbeiteten Zeilen ohne
+    Suspendierung mit `await asyncio.sleep(0)` ab. So können gepipelinte
+    Requests Sim-Loop und Broadcast nicht aushungern.
+- **Langsame Browser (F-03, ADR-07):** Jeder WebSocket-Client hat eine
+  Warteschlange der Grösse 1 („latest wins“) und einen eigenen Sender-Task.
+  Der Broadcast legt nur ab (`put_nowait`, ohne `await`). Ein langsamer Client
+  verpasst Zwischenstände, bremst aber niemanden. Bei Sende-Timeout (1 s) oder
+  Fehler wird der Client entfernt. Die Sim-Loop wartet **nie** auf den
+  Broadcast.
 - **Echtzeit (ENV-08, ADR-04):** Die Sim-Loop misst mit `time.monotonic()`
   die vergangene Zeit und führt so viele Schritte mit festem `dt` aus, wie
   aufgelaufen sind (Akkumulator). Das Model selbst kennt keine Uhr, `dt` wird
@@ -255,8 +409,11 @@ flowchart TB
 - **Sofortige Antworten:** Befehle wirken sofort auf den Zustand. Sensorwerte
   werden bei der Abfrage aus der aktuellen Pose berechnet. Ein TCP-Request
   wartet nie auf den nächsten Sim-Schritt (NFR-02).
-- **Last:** 1000 Requests/s sind für asyncio problemlos. Model-Berechnungen pro
-  Request sind kurz (10 Raycasts gegen wenige Objekte).
+- **Last (F-06):** Die Original-`RobiAPI` erzeugt lokal bis zu ca. 25'000–49'000
+  Requests/s. Das ist eine Basislinie **ohne** Model, gemessen in Prompt 004.
+  Ob RobiEmu die Abnahmekriterien NFR-02/03/10 **mit** Model, Sim-Loop und
+  Broadcast erfüllt, ist eine **Hypothese**. Sie wird in M8 und M10 gemessen
+  (Bedingungen gemäss NFR-11).
 
 ## 5. Projekt- und Verzeichnisstruktur
 
@@ -313,9 +470,9 @@ robiemu/
 
 | Offene Frage | Ort im Design | Vorläufiger Default (Vorschlag, nicht festgelegt) |
 |--------------|---------------|---------------------------------------------------|
-| W-01, W-07, OQ-06 Robotermodell | `model/profiles.py` (`RobotProfile`) | Robi V4.1, 10 Sensoren |
-| W-02, OQ-04 Distanzkennlinie | `RobotProfile.distance_characteristic` | Distanz in mm, Max-Wert konfigurierbar |
-| W-03, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` | hell → klein, dunkel → gross |
+| ~~W-01~~, W-07, OQ-06 Robotermodell | `model/profiles.py` (`RobotProfile`) | **Robi V4.1, 10 Sensoren (festgelegt, Prompt 005)**; Abmessungen offen |
+| ~~W-02~~, OQ-04 Distanzkennlinie | `RobotProfile.distance_characteristic` | Semantik festgelegt (klein = nah, SEN-06); Werte konfigurierbar (PAR-01…03) |
+| ~~W-03~~, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` | Semantik festgelegt (< 400 hell, ≥ 400 dunkel, Grün dunkel, SEN-07/08); Werte konfigurierbar (PAR-04/05) |
 | W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` |
 | OQ-07 Begrenzung | `robot.clamp_speed` | auf [-100, 100] begrenzen |
 | OQ-08 Port | `config.tcp_port` | 3000 |

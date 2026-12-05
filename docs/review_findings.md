@@ -1,0 +1,409 @@
+# Review-Findings: kritische Prüfung
+
+> **Prompt 004.** Eine externe KI hat den Repository-Stand (Commit `7e9b9b3`)
+> geprüft und 10 Findings (F-01…F-10) gemeldet. Jedes Finding wurde hier
+> **am Code bzw. an der Dokumentation überprüft**, teils experimentell.
+> **Status:** Bewertung abgeschlossen. Entscheide des Benutzers in Prompt 005
+> (siehe unten). **Paket 1 umgesetzt (Prompt 005)**, Pakete 2–6 warten auf
+> einzelne Freigabe.
+
+Vorbemerkung: Model-, Controller- und View-Code existieren noch nicht. F-01
+bis F-07 betreffen deshalb den **Entwurf** (Dokumente aus Prompt 003). F-08
+bis F-10 betreffen den **bestehenden Code** des Prompt-Tagebuch-Hooks.
+
+## Übersicht
+
+| ID | Kurzbeschreibung | Bewertung | Schwere | Prüfmethode |
+|----|------------------|-----------|---------|-------------|
+| F-01 | mm/Grad/SVG-Koordinaten statt SI und mathematisches System | **teilweise zutreffend** (Entwurf, kein Code) | niedrig (jetzt kostenlos änderbar) | Dokumentprüfung |
+| F-02 | Race Conditions trotz einer Event-Loop | **zutreffend** (Aussage in der Doku falsch) | mittel | Dokumentprüfung, Analyse |
+| F-03 | Langsame WebSocket-Clients blockieren den Broadcast | **zutreffend** (Lücke im Entwurf) | mittel | Dokumentprüfung |
+| F-04 | Abhängigkeit M9 → M7 fehlt | **zutreffend** | niedrig | Dokumentprüfung |
+| F-05 | CRLF über Paketgrenzen nicht explizit getestet | **zutreffend**, Folge gravierender als gemeldet | **hoch** | Experiment mit Original-`RobiAPI` |
+| F-06 | 1000 Req/s nicht durch Messung belegt | **zutreffend**; eigene Lastschätzung zudem zu tief | mittel | Messung (Basislinie) |
+| F-07 | Doctest-Pflicht gilt auch für private Funktionen | **zutreffend** (Widerspruch in test_strategy §7) | mittel | Dokument- und Code-Prüfung (AST) |
+| F-08 | Hook nutzt `fcntl`, nicht unter Windows lauffähig | **zutreffend** | niedrig bis mittel | Experiment (fcntl-Fehlen simuliert) |
+| F-09 | Duplikaterkennung verwirft absichtliche Wiederholungen | **zutreffend** (bekannter, offener Kompromiss aus Prompt 001) | **hoch** | Experiment |
+| F-10 | Überschriften im Prompt verfälschen Nummerierung und Prüfung | **teilweise zutreffend**, dazu eine **gravierendere Variante (F-10c)** | **hoch** | Experiment |
+
+Zusätzlich gefunden (nicht im Review gemeldet): **F-10c** (Hook stürzt
+dauerhaft ab), **F-06b** (Lastprofil um Faktor > 10 unterschätzt),
+**F-08b** (das Sicherheitsnetz in `main()` greift bei Importfehlern nicht).
+
+---
+
+## F-01 – Einheiten und Koordinatensystem
+
+**Prüfung:** `architecture.md` §3.1 legt fest: „mm, Sekunden, Grad an der
+Schnittstelle, intern Radiant. x nach rechts, y nach unten (wie SVG), positiv
+im Uhrzeigersinn.“ Das Model „verwendet“ das noch nicht, weil es keinen Code
+gibt. Es ist aber so entworfen.
+
+**Bewertung: teilweise zutreffend.** Formal verletzt der Entwurf keine
+Anforderung, eine SI-Pflicht gibt es nicht. Der Kern der Kritik ist jedoch
+berechtigt:
+- „wie SVG“ koppelt das Model an eine Darstellungstechnologie der View. Das
+  widerspricht der geforderten Unabhängigkeit des Models (ADR-05).
+- Die Standardformeln des Differentialantriebs gelten im mathematischen
+  System (y nach oben, positiv im Gegenuhrzeigersinn). Ein gespiegeltes
+  System erzeugt leicht Vorzeichenfehler.
+- Gemischte Einheiten (mm und Grad aussen, Radiant innen) verlangen
+  Umrechnungen an vielen Stellen.
+
+**Auswirkung:** keine Fehlfunktion, aber höheres Risiko von Vorzeichen- und
+Einheitenfehlern. Eine Änderung kostet **jetzt nichts**, nach M1 wäre sie
+teuer.
+
+**Korrekturvorschlag:**
+- Model durchgehend in **SI**: m, s, rad, m/s, rad/s.
+- **Mathematisches Koordinatensystem:** x nach rechts, y nach oben, Winkel
+  0 = +x, positiv im Gegenuhrzeigersinn.
+- Umrechnungen nur an den Rändern:
+  - Sensorwerte in mm (Ganzzahl) über die Kennlinie in `sensors`
+  - Protokoll-`speed` [-100, 100] → m/s über das Profil
+  - `turn(+)` = im Uhrzeigersinn (Vorschlag aus W-06) → negative
+    Winkelgeschwindigkeit, gekapselt in `robot`
+  - die View spiegelt y per SVG-Transformation (`scale(1,-1)`). Das ist reine
+    Darstellung, keine Physik.
+- WebSocket-Snapshot und Szenendateien ebenfalls in SI.
+- Anpassen: `architecture.md` §3.1/§3.3/§3.4, `problem_decomposition.md`
+  (Funktionsnamen wie `speed_to_mm_per_s`), `CLAUDE.md` (Regel ergänzen).
+
+## F-02 – Race Conditions in einer Event-Loop
+
+**Prüfung:** `architecture.md` §4 („Es braucht keine Locks, und Race
+Conditions sind ausgeschlossen“) und ADR-02 („Race Conditions sind
+ausgeschlossen“).
+
+**Bewertung: zutreffend.** Die Aussage ist zu absolut. Kooperatives
+Multitasking verhindert nur Unterbrechungen **zwischen** `await`-Punkten.
+Konkrete Risiken im Entwurf:
+1. **Check-then-act über `await`** in der Sitzungsverwaltung: „ist bereits ein
+   Client verbunden?“ → `await` → „Client setzen“. Zwei gleichzeitige
+   Verbindungen könnten beide zugelassen werden (verletzt COM-09).
+2. **Iteration über die WebSocket-Client-Menge** im Broadcast, während
+   `await send()` läuft. Inzwischen verbindet oder trennt sich ein Client
+   (`RuntimeError: Set changed size during iteration`).
+3. **Zustandsänderung zwischen Lesen und Senden:** Wird ein Snapshot mehrfach
+   statt einmal erzeugt, sehen Clients unterschiedliche Zustände.
+4. **Aushungern:** Ein Client, der viele Requests auf einmal sendet
+   (Pipelining), liefert `readline()` aus dem Puffer, ohne dass die Loop
+   suspendiert. Sim-Loop und Broadcast würden dann verzögert. Die
+   `RobiAPI` arbeitet strikt im Request/Response-Takt und suspendiert deshalb
+   pro Request. Ein Raw-Socket-Test könnte das Problem aber auslösen.
+
+Weiterhin richtig ist: Weil die Model-Methoden synchron sind (kein `await`),
+ist **jeder einzelne Model-Aufruf atomar**. Locks im Model sind nicht nötig.
+
+**Korrekturvorschlag:**
+- Aussage in §4 und ADR-02 präzisieren: „Atomarität pro synchronem
+  Model-Aufruf, keine Locks im Model. Race Conditions an `await`-Punkten
+  werden durch Regeln R1–R4 vermieden.“
+- **R1:** Die Model-API ist vollständig synchron. Ein Controller-Befehl führt
+  Lesen und abhängiges Schreiben ohne `await` dazwischen aus.
+- **R2:** Prüfung und Belegung der Sitzung erfolgen ohne `await` dazwischen.
+- **R3:** Der Broadcast iteriert über eine **Kopie** der Client-Menge und
+  erzeugt den Snapshot **einmal** pro Tick (unveränderlich).
+- **R4:** Der TCP-Handler gibt nach N verarbeiteten Zeilen ohne Suspendierung
+  mit `await asyncio.sleep(0)` ab.
+- Tests ergänzen: zwei gleichzeitige TCP-Verbindungsversuche,
+  WebSocket-Verbindungen während des Broadcasts aufbauen und trennen,
+  gepipelinte Requests bei laufender Sim-Loop (die Echtzeit-Drift wird
+  gemessen).
+
+## F-03 – Langsame WebSocket-Clients
+
+**Prüfung:** Laut `architecture.md` §4 sendet ein Broadcast-Task „snapshot()
+→ alle WS“. Wie mit langsamen oder hängenden Clients umgegangen wird, ist
+nicht spezifiziert.
+
+**Bewertung: zutreffend (Lücke).** Sendet der Broadcast-Task nacheinander mit
+`await ws.send_json(...)`, verzögert ein Client mit vollem Sendepuffer die
+Zustellung an **alle** anderen Browser. Simulation und TCP sind davon nicht
+direkt betroffen, weil sie eigene Tasks sind. Das gilt aber nur, solange der
+Broadcast nicht in der Sim-Loop erwartet wird. Auch das ist bisher nicht
+festgehalten.
+
+**Korrekturvorschlag:**
+- Pro WebSocket-Client eine **Warteschlange mit Grösse 1 („latest wins“)**
+  und ein eigener Sender-Task. Der Broadcast legt nur den neuen Snapshot ab
+  (ohne `await`), ältere werden verworfen. Ein langsamer Client verpasst
+  Zwischenstände, bremst aber niemanden.
+- Sende-Timeout (z. B. 1 s). Bei Timeout oder Fehler wird der Client
+  entfernt.
+- Festhalten: Die Sim-Loop wartet nie auf den Broadcast.
+- Test: Ein künstlich langsamer Client darf die Snapshot-Rate eines zweiten
+  Clients nicht senken (gemessen).
+- Anpassen: `architecture.md` §2.2/§4, ADR-07, `test_strategy.md` §4.3.
+
+## F-04 – Abhängigkeit M9 → M7
+
+**Prüfung:** `implementation_plan.md`: `M6 --> M9`, aber `M7` (enthält
+`controller.commands`) fehlt als Voraussetzung. Laut `architecture.md` §2.2
+und §3.3 übersetzt `web.messages` die Nachricht `command` in
+`Command`-Objekte aus `controller.commands`.
+
+**Bewertung: zutreffend.** Ohne M7 kann M9 die Befehlsnachrichten nicht
+umsetzen. Die Aussage „M8/M9 unabhängig“ bleibt richtig, weil M9 nur die
+Befehlsschicht braucht, nicht das TCP-Protokoll.
+
+**Korrekturvorschlag:** M7 aufteilen in **M7a** `controller.commands` und
+**M7b** `controller.tcp.protocol`. Abhängigkeiten: M6 → M7a → M7b → M8 und
+M7a → M9. Damit bleiben die Teilprobleme maximal unabhängig.
+
+## F-05 – CRLF über Paketgrenzen
+
+**Prüfung:** `test_strategy.md` §4.1 nennt „ein Request über mehrere Pakete,
+gemischte Zeilenenden“, aber nicht den Fall, dass **`\r` und `\n` in
+verschiedenen Paketen** ankommen. Gleichzeitig soll `\r` allein als
+Zeilenende gelten (DOC4: „CR und/oder LF“), und laut COM-08 wird **jeder**
+Request beantwortet.
+
+**Bewertung: zutreffend, und gravierender als gemeldet.** Würde ein über
+Pakete geteiltes `\r\n` als zwei Zeilenenden gezählt, entstünde eine leere
+Zusatzzeile. Nach COM-08 würde sie mit einer **zusätzlichen Antwort**
+quittiert. Das Experiment mit der originalen `RobiAPI` zeigt die Folge:
+
+```text
+1. getDistSensorValues -> sensorwerte: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+2. getDistSensorValues -> sensorwerte: [11, 22, 33, 44, 55, 66, 77, 88, 99, 10]
+```
+
+Ab diesem Moment sind **alle Antworten um eine verschoben**. Das
+Steuerprogramm liest dauerhaft veraltete Sensorwerte, und zwar ohne
+Fehlermeldung. Das wäre ein schwer zu findender Fehler.
+
+**Korrekturvorschlag:**
+- Zeilentrenner als **zustandsbehafteter** Splitter: CR, LF und CRLF
+  beenden je **eine** Zeile. Ein LF, das direkt auf ein CR folgt, wird
+  ignoriert, auch über Paketgrenzen (Zustand „CR anhängig“).
+- **Leere Zeilen** sind keine Requests und werden **nicht** beantwortet.
+  COM-08 entsprechend präzisieren: „Jeder nicht-leere Request wird
+  beantwortet.“ Das muss der Benutzer bestätigen.
+- Explizite Tests:
+  - Doctests: `"drive 10\r"` + `"\n"` in zwei Aufrufen ergibt genau 1 Zeile;
+    jedes Byte einzeln; `"a\rb\n"`; `"\r\n\r\n"` ergibt 0 Requests
+  - Integrationstest: Raw-Socket sendet Byte für Byte, erwartet wird genau
+    eine Antwort pro Request
+  - Regressionstest „Antwortverschiebung“ mit der Original-`RobiAPI`
+- Anpassen: `problem_decomposition.md` 2.2.1, `test_strategy.md` §4.1,
+  `requirements.md` COM-08, `robi_api.md` §3.1.
+
+## F-06 – Performance-Aussagen ohne Messung
+
+**Prüfung:** `architecture.md` §4 („1000 Requests/s sind für asyncio
+problemlos“), ADR-02 („skaliert problemlos auf tausende … Requests pro
+Sekunde“). Belegt ist das nicht. Die Messung war erst für M8 geplant
+(test_strategy §4.2).
+
+**Bewertung: zutreffend.** Zusätzlich wurde jetzt eine **Basislinie
+gemessen**: minimaler asyncio-Zeilenserver **ohne Model** gegen die originale
+`RobiAPI`, localhost, `.venv` Python 3.12.16, x86_64 mit 16 Kernen:
+
+```text
+drive(10)                5000 Req in 0.10 s -> 49,277 Req/s | Median 0.020 ms | p99 0.026 ms
+getDistSensorValues()    5000 Req in 0.20 s -> 25,111 Req/s | Median 0.039 ms | p99 0.069 ms
+```
+
+Erkenntnisse:
+- Der Transport ist kein Engpass. Die Messung sagt aber **nichts** über
+  RobiEmu mit Model, Sim-Loop und Broadcast aus.
+- **F-06b (neu):** Die eigene Schätzung in `robi_api.md` §7 und KOMP-05
+  („mehrere hundert bis tausend Requests/s“) ist **zu tief**. Programme ohne
+  Pause (NBA) können lokal **> 25'000 Requests/s** erzeugen. Der Server wird
+  dann zum Engpass. Das ist zulässig, solange Echtzeit und GUI nicht leiden.
+
+**Korrekturvorschlag:**
+- Unbelegte Aussagen streichen bzw. als Hypothese kennzeichnen und auf die
+  Messung verweisen.
+- KOMP-05 und `robi_api.md` §7 mit den gemessenen Werten korrigieren.
+- Messbare Kriterien, die der Benutzer bestätigen muss:
+  - NFR-02 neu: Median-Antwortzeit < 1 ms und p99 < 5 ms bei einem Client
+    ohne Pause, **mit** Model
+  - NFR-03 ergänzt: Echtzeit-Drift < 1 % und Snapshot-Rate ≥ 25 Hz,
+    während ein Client ohne Pause pollt
+- Benchmark-Skript als Teil der Abnahme von M8 und M10. Die Ergebnisse kommen
+  ins Tagebuch.
+
+## F-07 – Doctest-Pflicht für private Funktionen
+
+**Prüfung:**
+- `requirements.md` TST-01 und `CLAUDE.md` verlangen Doctests für
+  „sämtliche Funktionen und Methoden der Business-Logik“. Die
+  Aufgabenstellung sagt: „Alle Funktionen und Methoden der Business-Logik
+  müssen Doctests haben.“
+- `test_strategy.md` §7 schränkt dagegen ein auf „**Jede öffentliche
+  Funktion** … hat Docstring + Doctest“, §2 auf „jede **Blattfunktion**“.
+- AST-Prüfung des Hook-Skripts: `diary_path_from_env`, `run_hook`, `main` und
+  die Dataclass `EntryMeta` haben keine Doctests.
+
+**Bewertung: zutreffend.** Die Teststrategie widerspricht der Anforderung.
+Private Hilfsfunktionen (`_name`) und Methoden fallen unter „alle“.
+Der Hook ist zwar Projekt-Tooling und keine RobiEmu-Business-Logik, sollte
+aber denselben Massstab erfüllen, damit keine Diskussion entsteht.
+
+**Korrekturvorschlag:**
+- `test_strategy.md` §2/§7: „**alle** Funktionen und Methoden inkl. privater
+  (`_name`) in `model` und `controller` (reine Logik)“.
+- Ausnahmen nur abschliessend aufgezählt: von `dataclass` generierte
+  Methoden sowie reine I/O-Einstiegspunkte (`__main__`, Socket- und
+  WebSocket-Handler). Diese sind keine Business-Logik und werden durch
+  Integrationstests abgedeckt.
+- **Automatischer Test** (AST): Er meldet jede Funktion oder Methode in
+  `model/` und `controller/` (ausser der Ausnahmeliste), deren Docstring kein
+  `>>>` enthält.
+- Hook-Skript: Doctests für `diary_path_from_env` und `run_hook` ergänzen.
+
+## F-08 – `fcntl` und Windows
+
+**Prüfung:** `.claude/hooks/prompt_diary.py` Zeile 30: `import fcntl` auf
+Modulebene. `fcntl` existiert unter nativem Windows nicht. Experiment mit
+simuliertem Fehlen des Moduls:
+
+```text
+ModuleNotFoundError: No module named fcntl (simuliert wie unter Windows)
+F-08 exit code: 1 | Tagebuch angelegt: nein
+```
+
+**Bewertung: zutreffend.**
+- **F-08b (neu):** Das Sicherheitsnetz in `main()` (`try/except`, „Hook
+  darf den Prompt nie blockieren“) greift **nicht**, weil der Fehler schon
+  beim Import auftritt.
+- Exit-Code 1 blockiert den Prompt in Claude Code nicht (blockierend wäre
+  Exit-Code 2). Die Prompts würden unter Windows aber **stillschweigend
+  nicht erfasst**.
+- Der Befehl `python3` in `settings.json` existiert unter Windows je nach
+  Installation ebenfalls nicht.
+
+**Auswirkung:** Unter Linux (aktuelle Entwicklungsumgebung) keine. Relevant
+nur, wenn unter Windows entwickelt wird (OQ-22, offen). **Nicht** nativ unter
+Windows getestet, weil hier kein Windows verfügbar ist.
+
+**Korrekturvorschlag:**
+- Plattformunabhängige Sperre: `fcntl.flock` unter POSIX, `msvcrt.locking`
+  unter Windows, gekapselt in einer kleinen Funktion. Der Import erfolgt
+  darin, sodass Fehler vom `try/except` in `main()` erfasst werden.
+- Test, der das Fehlen von `fcntl` simuliert (wie oben).
+- In `README.md` dokumentieren: Unter Windows ist der Befehl in
+  `settings.json` ggf. auf `python` bzw. `py` anzupassen.
+
+## F-09 – Duplikaterkennung verwirft absichtliche Wiederholungen
+
+**Prüfung:** `is_duplicate` verwirft einen Prompt bei gleicher Session,
+gleichem Text und weniger als 60 s Abstand. Experiment:
+
+```text
+F-09: weiter@0s -> 1 | weiter@30s -> None | weiter@61s -> 2
+```
+
+**Bewertung: zutreffend.** Das Risiko wurde bereits in Prompt 001 offengelegt
+und als Annahme zur Abstimmung markiert. Eine Antwort steht noch aus.
+**Auswirkung:** Ein absichtlich wiederholter Prompt (z. B. „weiter“ nach
+30 s) wird **nicht** dokumentiert. Das verletzt die Kernanforderung „jeder
+Prompt vollständig dokumentiert“. Ein verlorener Prompt wiegt schwerer als
+ein doppelter Eintrag.
+
+Echte Duplikate entstehen praktisch nur, wenn der Hook doppelt registriert
+ist (z. B. in den Benutzer- **und** den Projekteinstellungen). Dann feuern
+beide Instanzen **innerhalb von Millisekunden**. Die Hook-Eingabe enthält
+keine eindeutige Nachrichten-ID, mit der sich Wiederholungen sicher
+erkennen liessen.
+
+**Korrekturvorschlag (Entscheidung durch den Benutzer):**
+- **Option A (empfohlen):** Zeitfenster von 60 s auf **2 s** verkürzen.
+  Doppelte Hook-Ausführungen werden weiterhin abgefangen. Absichtliche
+  Wiederholungen eines Menschen liegen praktisch immer weiter auseinander.
+  Verworfene Duplikate werden zusätzlich auf stderr gemeldet.
+- **Option B:** Duplikaterkennung ganz entfernen und doppelte Registrierung
+  per Test bzw. Prüfung der Einstellungen ausschliessen.
+- Beide Optionen: Regressionstest „gleicher Prompt nach 30 s wird erfasst“.
+
+## F-10 – Markdown-Überschriften im Originalprompt
+
+**Prüfung:** `_HEADING_RE = r"^## Prompt (\d+)\b"` (MULTILINE) und
+`_META_RE` durchsuchen den **ganzen** Text, auch den Codeblock des
+Originalprompts. Experimente:
+
+```text
+F-10a gewöhnliche Überschriften (# Titel, ## Abschnitt):
+  Nummern: [1, 2] | verify: OK
+F-10b Zeile '## Prompt 042 – x' im Prompt:
+  Nummern: [1, 43] | verify: ['Prompt 001: Metadaten oder Originalprompt fehlen.',
+  'Nummerierung nicht fortlaufend: erwartet 002, gefunden 042.', …]
+F-10c prompt-meta-Kommentar im Prompt (nicht im Finding genannt):
+  KeyError: 'sha256'   (in parse_entry_metas, bei JEDEM weiteren Aufruf)
+```
+
+**Bewertung: teilweise zutreffend, mit gravierender Zusatzvariante.**
+- **F-10a:** Gewöhnliche Markdown-Überschriften schaden **nicht**. Insofern
+  ist das Finding zu breit formuliert.
+- **F-10b:** Eine Zeile der Form `## Prompt <Zahl>` im Prompt **verfälscht**
+  die Nummerierung (die nächste Nummer wird 43) und lässt `--verify`
+  fehlschlagen. Das Finding ist hier bestätigt.
+- **F-10c (neu, schwerwiegend):** Enthält ein Prompt einen
+  `<!-- prompt-meta: … -->`-Kommentar (z. B. wenn ein Auszug aus dem Tagebuch
+  in einen Prompt kopiert wird), stürzt `record_prompt` beim **nächsten und
+  jedem weiteren** Prompt mit `KeyError` ab. `main()` fängt den Fehler ab,
+  der Prompt wird also nicht blockiert, aber **ab dann wird kein Prompt mehr
+  erfasst**, ohne sichtbaren Hinweis. In einem Projekt, in dem über das
+  Tagebuch selbst gesprochen wird, ist das realistisch.
+
+Der aktuelle Tagebuchstand ist **nicht** betroffen (`--verify` → `OK`).
+
+**Korrekturvorschlag:**
+- **Fence-bewusstes Parsen:** Eine Funktion zerlegt das Tagebuch zeilenweise
+  und überspringt den Originalprompt-Codeblock, also alles zwischen dem
+  öffnenden Zaun und dem Zaun gleicher Länge. Überschriften und
+  `prompt-meta` werden **nur ausserhalb** von Codeblöcken ausgewertet.
+- Zusätzlich verlangen, dass der `prompt-meta`-Kommentar **unmittelbar** auf
+  die Überschrift folgt (feste Struktur).
+- Defekte bzw. fremde Meta-Kommentare führen nicht zum Absturz, sondern zu
+  einer klaren Meldung von `--verify`.
+- Regressionstests für F-10a, b und c. Nach der Änderung zeigt
+  `--verify` auf dem bestehenden Tagebuch weiterhin `OK`. Bestehende
+  Originalprompts bleiben unverändert.
+
+---
+
+## Vorgeschlagene Umsetzung (nach Freigabe)
+
+| Prio | Paket | Findings | Dateien |
+|------|-------|----------|---------|
+| 1 | Hook robust machen: fence-bewusstes Parsen, Duplikatfenster, portable Sperre, fehlende Doctests, Regressionstests | F-10 (a–c), F-09, F-08, F-07 (Hook) | `.claude/hooks/prompt_diary.py`, `tests/test_prompt_diary_hook.py`, `README.md` |
+| 2 | Protokoll-Entwurf: zustandsbehafteter Zeilensplitter, Regel für leere Zeilen, explizite Tests | F-05 | `problem_decomposition.md`, `test_strategy.md`, `requirements.md`, `robi_api.md` |
+| 3 | Nebenläufigkeit: Regeln R1–R4, Broadcast pro Client mit „latest wins“ | F-02, F-03 | `architecture.md`, `architecture_decisions.md`, `test_strategy.md`, `CLAUDE.md` |
+| 4 | SI und mathematisches Koordinatensystem | F-01 | `architecture.md`, `problem_decomposition.md`, `CLAUDE.md` |
+| 5 | Messbare Leistungskriterien, Lastschätzung korrigieren | F-06 | `requirements.md`, `architecture.md`, ADR-02, `robi_api.md`, `implementation_plan.md` |
+| 6 | Plan: M7 aufteilen; Doctest-Regel inkl. privater Funktionen und AST-Prüfung | F-04, F-07 | `implementation_plan.md`, `test_strategy.md` |
+
+### Entscheidungen, die der Benutzer treffen muss
+
+1. **F-09:** Option A (2-s-Fenster) oder Option B (keine Duplikaterkennung)?
+2. **F-05:** Leere Zeilen unbeantwortet lassen (COM-08 präzisieren)?
+3. **F-01:** SI (m, rad) und mathematisches Koordinatensystem übernehmen?
+4. **F-06:** Vorgeschlagene Grenzwerte (Median < 1 ms, p99 < 5 ms, Drift < 1 %,
+   ≥ 25 Hz) übernehmen oder anpassen?
+5. Freigabe der Pakete 1–6 (einzeln oder gesamthaft).
+
+---
+
+## Entscheide des Benutzers (Prompt 005)
+
+| Finding | Entscheid |
+|---------|-----------|
+| F-09 | **Option B:** Zeitbasierte Duplikaterkennung entfernen. Auch absichtlich wiederholte Prompts werden vollständig dokumentiert. |
+| F-05 | Leere Zeilen bleiben unbeantwortet. COM-08: Jeder nicht-leere Request wird beantwortet. Fragmentierte CRLF-Zeilenenden müssen korrekt verarbeitet werden (COM-07). |
+| F-01 | SI-Einheiten (m, s, rad). Mathematisches Koordinatensystem: y nach oben, Winkel positiv gegen den Uhrzeigersinn. Umrechnungen an den Schnittstellen (ADR-15). |
+| F-06 | Abnahmekriterien: TCP Median < 1 ms und p99 < 5 ms. Echtzeitabweichung < 1 %. Durchschnittlich ≥ 25 Browser-Updates/s bei Sollfrequenz 30 Hz. Gilt lokal, gemessen unter laufender Simulation. Testumgebung, Testdauer und Lastbedingungen werden dokumentiert (NFR-02, NFR-03, NFR-10, NFR-11). |
+| W-01 / OQ-01 | Robi V4.1 (Python, 10 Sensoren) als primäres Modell. Primäre Kompatibilitätsbasis: `RobiV0_Abgabe.ipynb` und die originale `RobiAPI.py`. Die 16-Sensor-Version wird vorerst nicht unterstützt. Die Abnahmeliste wird separat festgelegt. |
+
+## Umsetzungsstand der Pakete
+
+| Paket | Inhalt | Status |
+|-------|--------|--------|
+| 1 | Hook: F-10 (a–c), F-09 (Option B), F-08, Doctests, Regressionstests | **umgesetzt (Prompt 005)**, siehe Tagebuch Eintrag 005 |
+| 2 | Protokoll-Entwurf F-05 (Splitter, Tests) | **umgesetzt als Entwurf (Prompt 006)**: ADR-16, architecture.md §3.2.1, test_strategy §4.1/§4.2, COM-14, OQ-28. Vereinfachung gegenüber dem Vorschlag oben: kein Zustand „CR anhängig“ nötig, weil leere Zeilen verworfen werden. Code folgt in M7b. |
+| 3 | Nebenläufigkeit F-02/F-03 | **abgeschlossen (Prompt 007)**: Regeln R1–R4 und Zustellung pro Client in architecture.md §4, ADR-02/ADR-07, test_strategy §4.2/§4.3, CLAUDE.md |
+| 4 | SI und Koordinatensystem F-01 in allen Dokumenten | **abgeschlossen (Prompt 007)**: Signaturen, Umrechnungstabelle, Snapshot- und Szenenbeispiele in SI (architecture.md §3.1/§3.3/§3.4), Funktionsnamen in problem_decomposition.md |
+| 5 | Leistungsaussagen und Lastschätzung F-06 | **abgeschlossen (Prompt 007)**: unbelegte Aussagen ersetzt (architecture.md §4, ADR-02), KOMP-05 und robi_api.md §7 mit Messwerten, Messpflicht in M8/M10 |
+| 6 | Plan M7a/M7b (F-04), Doctest-Regel inkl. privater Funktionen (F-07) | **abgeschlossen (Prompt 007)**: M7a/M7b im Plan; Doctest-Regel in test_strategy §2/§7 und als automatischer Architekturtest (M0) |

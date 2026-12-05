@@ -62,16 +62,16 @@ RobiEmu
 │   │
 │   ├── 1.3 Roboter (robot)                                      → MOT-01, SEN-03, LED-01, ENC-01
 │   │   ├── 1.3.1 RobotProfile (Daten): Masse, Radabstand, Raddurchmesser,
-│   │   │         max. Geschwindigkeit, Sensor-Montagepunkte, Kennlinien    ⚑ W-01, W-07, OQ-06
+│   │   │         max. Geschwindigkeit, Sensor-Montagepunkte, Kennlinien    Robi V4.1 (Prompt 005), ⚑ OQ-06
 │   │   ├── 1.3.2 RobotState: Pose, Radgeschwindigkeiten, Encoder, LEDs
 │   │   ├── ƒ clamp_speed(speed)                                  → MOT-06  ⚑ OQ-07
 │   │   ├── ƒ drive / turn / set_left / set_right / stop → neue Radgeschwindigkeiten  → MOT-02..05
 │   │   └── ƒ set_pattern_led(leds, r, c, value)                  → LED-01, LED-02
 │   │
 │   ├── 1.4 Kinematik (kinematics)                               → MOT-07..11
-│   │   ├── ƒ speed_to_mm_per_s(speed, profile)                   ⚑ OQ-06
+│   │   ├── ƒ speed_to_velocity(speed, profile) → m/s             PAR-07 (ADR-15)
 │   │   ├── ƒ differential_drive_step(pose, v_l, v_r, wheel_base, dt) → Pose
-│   │   └── ƒ encoder_ticks(distance_mm, wheel_diameter, ticks_per_rev)  → ENC-01
+│   │   └── ƒ encoder_ticks(distance_m, wheel_diameter_m, ticks_per_rev)  → ENC-01
 │   │
 │   ├── 1.5 Kollision (collision)                                → ENV-07  ⚑ OQ-09
 │   │   ├── ƒ robot_collides(pose, radius, scene) → bool
@@ -101,8 +101,9 @@ RobiEmu
 │   │   └── ƒ execute(command, simulation) → Ergebnis (None | list[int])
 │   │
 │   ├── 2.2 TCP Controller (controller.tcp)                      → COM-01..13, KOMP-*
-│   │   ├── 2.2.1 Zeilenpuffer: ƒ split_lines(buffer, data) → (lines, rest)   → COM-07
-│   │   ├── 2.2.2 Protokoll-Parser: ƒ parse_request(line) → Command | ProtocolError
+│   │   ├── 2.2.1 Zeilentrenner: ƒ split_lines(rest, data, max_line_bytes) → (lines, rest)
+│   │   │         CR|LF trennen, leere Zeilen verwerfen, Länge begrenzen  → COM-07, COM-08, COM-14 (ADR-16)
+│   │   ├── 2.2.2 Protokoll-Parser: ƒ parse_request(line) → Command | ProtocolError  (line: nicht-leer, ohne Zeilenende)
 │   │   │         ├── ƒ parse_int (tolerant: "50.0" → 50)          ⚑ OQ-12
 │   │   │         └── ƒ parse_led_value ("True"/"false"/int)      → LED-02, W-05
 │   │   ├── 2.2.3 Antwort-Formatierung: ƒ format_response(result) → "...\r\n"  → COM-03/04/06
@@ -162,7 +163,7 @@ Echtzeit.
 |-------------|-------------|
 | GEN-03, COM-05 | 2.1, 2.2.2 |
 | COM-06, W-01 | 1.3.1 (Profil bestimmt Sensoranzahl), 2.2.3 |
-| COM-08 (immer antworten) | 2.2.2 (ProtocolError → leere Zeile), 2.2.4 |
+| COM-07, COM-08 (nicht-leere Requests beantworten), COM-14 | 2.2.1 (`split_lines`), 2.2.2 (ProtocolError → leere Zeile), 2.2.4 |
 | ENV-01, ENV-02 | 1.2.2, 1.2.3, 3.2 |
 | ENV-06 (Hindernis entfernen) | 1.2.5, 2.3.4, 3.4 |
 | ENV-08, NFR-03 (Echtzeit) | 4.2 |

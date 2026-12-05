@@ -99,6 +99,12 @@ Echtzeit laufen muss (siehe NFR-03).
 ```
 
 - Zeilenende laut DOC4: „CR und/oder LF“. Die RobiAPI sendet `\r\n`.
+- **RobiEmu (festgelegt, COM-07/COM-08, ADR-16):** CR, LF und CRLF beenden je
+  genau eine Zeile, auch wenn CR und LF in verschiedenen TCP-Paketen
+  ankommen. Leere bzw. nur aus Leerraum bestehende Zeilen sind **keine**
+  Requests und werden **nicht** beantwortet. Umgebender Leerraum wird
+  entfernt. Bytes werden als UTF-8 dekodiert (ungültige Bytes ersetzt).
+  Maximale Zeilenlänge: 1024 Bytes (COM-14).
 - Befehlsnamen sind case-sensitiv in camelCase (Gross-/Kleinschreibung
   beim Server: OQ-13).
 - TCP ist ein Bytestrom: Ein `recv` kann mehrere oder nur Teile von Requests
@@ -161,10 +167,11 @@ Protokoll gibt es aber **keinen** Befehl, um sie abzufragen (OQ-10).
 | 9 | Time-of-Flight | hinten rechts, nach hinten |
 
 - ToF: misst die Distanz zu einem Objekt „auf ein paar Millimeter genau“
-  (DOC4 §2.1.2). Einheit, Wertebereich und der Wert ohne Objekt sind nicht
-  dokumentiert (OQ-04).
-- Boden: misst die Helligkeit des Untergrunds. Wertebereich und Polarität
-  sind nicht dokumentiert (OQ-05).
+  (DOC4 §2.1.2). **Semantik festgelegt (Prompt 006):** kleiner Wert = kleine
+  Distanz (SEN-06). Einheit, Wertebereich und Wert ohne Objekt: PAR-01, PAR-02.
+- Boden: misst die Helligkeit des Untergrunds. **Semantik festgelegt
+  (Prompt 006):** < 400 hell, ≥ 400 dunkel, Grün = dunkel (SEN-07, SEN-08).
+  Konkrete Werte: PAR-04.
 - Die Front zeigt in der Abbildung nach oben (Stützrad-Seite). Ob „vorwärts“
   zur Stützrad-Seite zeigt, ist aus der Abbildung abgeleitet (ANN-03).
 
@@ -257,5 +264,10 @@ Die Schwellwerte sind uneinheitlich, siehe W-02 und W-03.
 `time.sleep(1/1000)` (RP) oder **ganz ohne Pause** (NBA, z. B.
 `kanteFolgen*`, `achtFahren`, `fahrenUndVorHindernisWarten`). Pro
 Schleifendurchlauf senden sie teils mehrere Befehle, auch wiederholt
-denselben (z. B. `drive 100` bei jedem Durchlauf). Daraus ergeben sich
-potenziell **mehrere hundert bis tausend Requests pro Sekunde**.
+denselben (z. B. `drive 100` bei jedem Durchlauf).
+
+**Gemessen (Prompt 004, localhost, ohne Model):** Die Original-`RobiAPI` erreicht
+ca. **49'000 Requests/s** (`drive`) bzw. **25'000 Requests/s**
+(`getDistSensorValues`). Programme ohne Pause erzeugen also so viel Last, wie
+der Server zulässt. Die frühere Schätzung „mehrere hundert bis tausend
+Requests/s“ (Prompt 002) war zu tief (Review F-06).

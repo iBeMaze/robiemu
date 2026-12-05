@@ -24,9 +24,10 @@ flowchart LR
     M2 & M3 --> M4[M4 Kollision]
     M2 & M3 --> M5[M5 Sensoren]
     M4 & M5 --> M6[M6 Simulation-Fassade]
-    M6 --> M7[M7 Befehle + Protokoll]
-    M7 --> M8[M8 TCP-Server]
-    M6 --> M9[M9 Web-App + Basis-View]
+    M6 --> M7a[M7a Befehlsschicht]
+    M7a --> M7b[M7b TCP-Protokoll]
+    M7b --> M8[M8 TCP-Server]
+    M7a --> M9[M9 Web-Controller + Basis-View]
     M8 & M9 --> M10[M10 Runtime: Echtzeit + Broadcast]
     M10 --> M11[M11 View: Panels + Interaktion]
     M11 --> M12[M12 Szenen + E2E-Abnahme]
@@ -34,25 +35,27 @@ flowchart LR
 ```
 
 M2/M3 und M4/M5 sowie M8/M9 sind voneinander unabhängig und können in
-beliebiger Reihenfolge umgesetzt werden.
+beliebiger Reihenfolge umgesetzt werden. M9 braucht nur die Befehlsschicht
+(M7a), nicht das TCP-Protokoll (Review F-04).
 
 ## Meilensteine
 
 | # | Inhalt | Ergebnis / Abnahmekriterium (überprüfbar) | Abhängig von offenen Fragen |
 |---|--------|-------------------------------------------|-----------------------------|
-| **M0** | Projektgerüst: `pyproject.toml`, `src/robiemu/`-Paketstruktur, pytest-Konfiguration (inkl. Doctests), Architekturtest, Abhängigkeiten installieren | `pytest` läuft grün (inkl. bestehender Hook-Tests). Der Architekturtest schlägt fehl, wenn ein Test-Import `fastapi` ins Model einschleust (Gegenprobe). | – |
+| **M0** ✅ | **Erweitert (Prompt 007):** Projektgerüst nach MVC (`src/robiemu/` mit `model`, `controller/{web,tcp}`, `view/static`), `pyproject.toml` mit Abhängigkeiten, pytest-Konfiguration (Doctests in `src` und Hook), Architekturtests (Model-Importe, Doctest-Pflicht inkl. privater Funktionen) **plus minimaler Webserver:** FastAPI/uvicorn, statische Startseite (HTML/CSS/JS), WebSocket `/ws` mit `hello` und `ping`/`pong`, Start über `python -m robiemu` (`config`, `app`, `__main__`), README mit Installation und Start | `pytest` läuft grün (inkl. Hook-Tests). Gegenprobe: Ein eingeschleuster `fastapi`-Import bzw. eine Funktion ohne Doctest im Model lässt die Architekturtests fehlschlagen. `python -m robiemu` startet, die Startseite ist im Browser erreichbar und meldet „verbunden“. | – |
 | **M1** | `model.geometry` | Doctests für alle Funktionen grün, inklusive Grenzfällen (parallel, Strahl im Kreis, Polygon-Rand) | – |
 | **M2** | `model.environment`, `model.scene_io` | Szene aus JSON laden und wieder speichern ergibt identische Daten. `floor_color_at` ist korrekt bei Überlagerung. Objekte lassen sich verschieben und entfernen. | OQ-19 (nur Inhalt der Szenen) |
-| **M3** | `model.robot`, `model.profiles`, `model.kinematics` | Gerade, Drehung an Ort und Kurve stimmen analytisch. Encoder zählen. Begrenzung ist getestet. | W-01, W-06, OQ-06, OQ-07, OQ-10 → Profil-Defaults |
+| **M3** | `model.robot`, `model.profiles`, `model.kinematics` | Gerade, Drehung an Ort und Kurve stimmen analytisch. Encoder zählen. Begrenzung ist getestet. | W-06, OQ-06, OQ-07, OQ-10 → Profil-Defaults (W-01 geklärt: V4.1) |
 | **M4** | `model.collision` | Robi stoppt an der Wand. Freie Fahrt ist unbeeinflusst. | OQ-09 |
 | **M5** | `model.sensors` | Distanz- und Bodenwerte für Referenzkonstellationen (Doctests). Die Anzahl der Werte entspricht dem Profil. | W-02, W-03, OQ-04, OQ-05 |
 | **M6** | `model.simulation` (Fassade) + Demo-Skript headless | Mehrschritt-Szenarien grün. Ein Demo-Skript fährt den Robi in einer Szene gegen eine Wand und gibt Pose und Sensorwerte aus (sichtbares Ergebnis ohne UI). | – |
-| **M7** | `controller.commands`, `controller.tcp.protocol` | Doctests für alle Requests aus robi_api.md §3 inkl. Fehlerfällen. Jeder Request ergibt genau eine Antwortzeile. | OQ-12, OQ-13, W-04, W-05 |
-| **M8** | `controller.tcp.server` | **Erstes Ende-zu-Ende-Ergebnis:** Die Original-`RobiAPI` verbindet sich, alle Methoden funktionieren. Last- und Fehlertests aus test_strategy §4.2 sind grün. Die gemessene Antwortzeit wird berichtet. | OQ-08, OQ-14, OQ-15 |
-| **M9** | `controller.web` (App, WS-Nachrichten) + minimale View (SVG: Szene + Robi) | Browser zeigt die Startszene. Der WebSocket-Vertragstest ist grün. | – |
-| **M10** | `app.py` Runtime: Sim-Loop (Echtzeit), Broadcast, `lifespan`, `__main__`, `config` | `python -m robiemu` startet. Ein Steuerprogramm (`pendeln`) bewegt den Robi sichtbar im Browser. Echtzeit wird geprüft: 10 s Programmzeit ≈ 10 s Simulationszeit (Messwert berichten). | – |
+| **M7a** | `controller.commands` (Befehlsdatentypen, `execute`) | Doctests: Jeder Command ruft die richtige Simulation-Methode auf. | – |
+| **M7b** | `controller.tcp.protocol` (`split_lines` gemäss ADR-16, `parse_request`, `format_response`) | Doctests für alle Requests aus robi_api.md §3 inkl. Fehlerfällen und der Fallliste aus test_strategy §4.1. Eigenschaftstest grün. Jeder nicht-leere Request ergibt genau eine Antwortzeile. | OQ-12, OQ-13, W-05, OQ-28 |
+| **M8** | `controller.tcp.server` | **Erstes Ende-zu-Ende-Ergebnis:** Die Original-`RobiAPI` verbindet sich, alle Methoden funktionieren. Last-, Fehler- und Nebenläufigkeitstests aus test_strategy §4.2 sind grün. **NFR-02** (Median < 1 ms, p99 < 5 ms) ist gemessen und erfüllt, mit Umgebung, Dauer und Last gemäss NFR-11. | OQ-08, OQ-14, OQ-15 |
+| **M9** | `controller.web` ausbauen: Snapshot-Nachrichten, Befehls- und Szenen-Aktionen (über M7a) + View: SVG-Darstellung von Szene und Robi | Browser zeigt die Startszene. Der WebSocket-Vertragstest ist grün. | – |
+| **M10** | `app.py` Runtime: Sim-Loop (Echtzeit), Broadcast mit Zustellung pro Client (ADR-07), TCP-Server im `lifespan` | Ein Steuerprogramm (`pendeln`) bewegt den Robi sichtbar im Browser. **NFR-02, NFR-03 (< 1 % Abweichung) und NFR-10 (≥ 25 Updates/s bei 30 Hz)** sind gemessen, und zwar gleichzeitig unter Last eines Clients ohne Pause (NFR-11). | – |
 | **M11** | View: Sensor-Panel, LEDs, Verbindungsstatus, Encoder, Interaktion (ziehen, drehen, entfernen, Reset, manuelle Steuerung) | Die manuelle Checkliste (test_strategy §5) wird vom **Benutzer** abgehakt. Web-Aktionstests sind grün. | OQ-11, OQ-20, OQ-21, OQ-25, OQ-26 |
-| **M12** | Szenen für alle massgebenden Programme + E2E-Tests | Jedes Programm aus OQ-01 erfüllt seine Erwartung (test_strategy §6). Die Ergebnisse stehen im Tagebuch. | **OQ-01**, OQ-16 (Kalibrierung) |
+| **M12** | Szenen für alle massgebenden Programme + E2E-Tests | Jedes Programm aus OQ-01 erfüllt seine Erwartung (test_strategy §6). Die Ergebnisse stehen im Tagebuch. | **OQ-01** (primär NBA; Abnahmeliste separat), OQ-16 (Kalibrierung) |
 | **M13** | Feinschliff: README (Installation, Start, Bedienung), Problemzerlegung aktualisieren, Vorführskript | Eine frische Installation nach README funktioniert auf der Zielplattform. | OQ-22, OQ-23, OQ-24 |
 
 ## Risiken und Gegenmassnahmen

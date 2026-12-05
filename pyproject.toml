@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robiemu"
+version = "0.1.0"
+description = "Emulator für den Schulroboter Robi der OST (Modul AI-Assisted Programming)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",   # [standard] bringt WebSocket-Unterstützung mit
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx2>=2.0",               # für den FastAPI-TestClient (Empfehlung von Starlette)
+]
+
+[project.scripts]
+robiemu = "robiemu.__main__:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+robiemu = ["view/static/*.html", "view/static/css/*", "view/static/js/*"]
+
+[tool.pytest.ini_options]
+# Doctests (Business-Logik + Hook), Unit-, Integrations- und Architekturtests in einem Lauf.
+testpaths = ["tests", "src", ".claude/hooks"]
+addopts = "--doctest-modules --import-mode=importlib -m 'not e2e'"
+markers = [
+    "e2e: langsame End-to-End-Tests mit Steuerprogrammen (Aufruf: pytest -m e2e)",
+]

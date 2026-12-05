@@ -27,7 +27,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
 - **Vorschlag:** Robi V4.1 mit 10 Sensoren, weil das zur mitgelieferten
   RobiAPI und zu deinen Abgabeprogrammen (NBA) passt. `Robi.py` gilt
   dann als nicht unverändert lauffähig. → OQ-01, OQ-02
-- Status: offen
+- Status: **geklärt (Prompt 005)**: Robi V4.1 (Python) mit 10 Sensoren ist das primäre Modell. Die 16-Sensor-Version muss vorerst nicht unterstützt werden; `Robi.py` (RP) ist damit keine Pflicht.
 
 ### W-02 – Polarität der Distanzsensoren
 
@@ -37,7 +37,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   passend zu Reflexlichtschranken (DOC1).
 - **Frage:** Gilt für RobiEmu die ToF-Semantik (Wert = Distanz, klein = nah)?
 - **Vorschlag:** Ja, ToF-Semantik (konsistent mit V4.1 und NBA). → OQ-04
-- Status: offen
+- Status: **geklärt (Prompt 006)**: ToF-Semantik gemäss Robi V4.1. Kleine Werte = kleine Distanz, grosse Werte = grosse Distanz (SEN-06). Messbereich und Maximalwert bleiben offen und konfigurierbar (PAR-01, PAR-02).
 
 ### W-03 – Polarität und Skala der Bodensensoren
 
@@ -50,7 +50,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
 - **Vorschlag:** Hell → kleiner Wert, dunkel → grosser Wert, Schwelle 400
   wie in NBA. Die konkreten Werte klären wir (OQ-05). Optional prüfen wir sie
   mit RobiSim3D (OQ-16).
-- Status: offen
+- Status: **geklärt (Prompt 006)**: Semantik gemäss `RobiV0_Abgabe.ipynb`. Unter 400 = hell, ab 400 = dunkel, grüne Markierungen = dunkel (SEN-07, SEN-08). Konkrete Werte und Kennlinien bleiben konfigurierbar (PAR-04).
 
 ### W-04 – Reaktion auf unbekannte Requests
 
@@ -61,7 +61,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   antworten?
 - **Vorschlag:** Mit einer leeren Zeile antworten und den Fehler im
   Emulator protokollieren bzw. anzeigen. So bleiben Clients lauffähig.
-- Status: offen
+- Status: **geklärt (Prompt 005)**: Jeder nicht-leere Request wird beantwortet, auch unbekannte. Leere Zeilen bleiben unbeantwortet (COM-08).
 
 ### W-05 – `setPatternLEDColor` sendet `setPatternLED`
 
@@ -93,7 +93,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
 - **Frage:** Welche Form und welche Abmessungen soll der emulierte Robi haben?
 - **Vorschlag:** Folgt aus der Antwort auf W-01. Bei V4.1 rechteckig.
   Abmessungen → OQ-06.
-- Status: offen
+- Status: **teilweise geklärt (Prompt 005)**: Form gemäss Robi V4.1 (rechteckig, DOC4 S. 5). Abmessungen weiterhin offen (OQ-06).
 
 ### W-08 – Sensorbelegung „links/rechts“ im Hinweis von DOC4 §6.12
 
@@ -117,10 +117,15 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   und die Musterlösung `Robi.py`, oder weitere Programme, die nicht in
   `references/` liegen?
   *Vorschlag:* NBA und NB als Pflicht, RP als Referenz.
+  Status: **teilweise geklärt (Prompt 005)**. Primäre Grundlage sind die
+  Programme aus `RobiV0_Abgabe.ipynb`. Die endgültige Abnahmeliste wird separat
+  festgelegt.
 - **OQ-02 – Unveränderte Client-Bibliothek:** Müssen `RobiAPI.py` und
   `Verbindung.py` *unverändert* funktionieren? Dürfen Steuerprogramme nur
   Host und Port ändern?
   *Vorschlag:* Ja, unverändert. Nur Hostname und Port werden angepasst.
+  Status: **geklärt (Prompt 005)**. Die originale `RobiAPI.py` ist primäre
+  Grundlage der Kompatibilität (KOMP-02).
 - **OQ-03 – Mehrere Robis:** Soll RobiEmu mehrere Robis gleichzeitig
   unterstützen, z. B. „ein Robi folgt einem anderen“ (DOC4 §6.5), oder genügt
   einer?
@@ -133,11 +138,16 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Rauschen ja/nein? Sollen Wände bzw. der Spielfeldrand erkannt werden?
   *Vorschlag:* Distanz in mm als Ganzzahl, idealer Strahl ohne Rauschen.
   Für den Wert ohne Objekt einen festen Maximalwert (Zahl zu klären).
+  Status: **teilweise geklärt (Prompt 006)**. Semantik festgelegt (W-02).
+  Einheit, Messbereich, Maximalwert und Strahlmodell sind offen und als
+  physikalische Parameter PAR-01…03 ausgewiesen (Validierung über OQ-16).
 - **OQ-05 – Bodensensoren:** Wertebereich und Werte für Weiss, Schwarz und
   die **grünen Bodenmarkierungen** (AUF Anf. 1)? Gilt Grün als „dunkel“?
   Messfläche (Punkt oder Fläche)?
   *Vorschlag:* Weiss ≈ niedrig, Schwarz ≈ hoch, Grün als dunkel (über
   Schwelle 400). Messung als Punkt.
+  Status: **teilweise geklärt (Prompt 006)**. Semantik inkl. Grün = dunkel
+  festgelegt (W-03). Konkrete Werte und Messfläche sind offen (PAR-04, PAR-05).
 
 ### Bewegung und Physik
 
@@ -253,3 +263,16 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   `references/` in `.gitignore` (offene Frage aus Prompt 001)?
   *Vorschlag:* Clientbibliothek und eigene Programme ins Repo, PDFs und
   Simulator via `.gitignore` ausschliessen.
+
+### Neu aus Paket 2 (Prompt 006)
+
+- **OQ-28 – Verhalten bei zu langer Request-Zeile (COM-14):** Überschreitet
+  eine Zeile bzw. der unvollständige Pufferrest die Grenze (Default 1024
+  Bytes), wird nach dem Vorschlag in ADR-16 die **Verbindung geschlossen**
+  und der Fehler gemeldet. Die `RobiAPI` hängt dabei nicht: Bei geschlossener
+  Verbindung liefert `receive()` nach 1 s `""`.
+  Alternative: Bytes bis zum nächsten Zeilenende verwerfen und die Zeile als
+  ungültigen Request mit einer leeren Zeile beantworten (komplexer).
+  *Vorschlag:* Verbindung schliessen (einfacher; legitime Requests sind
+  höchstens ca. 25 Bytes lang).
+

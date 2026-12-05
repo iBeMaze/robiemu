@@ -51,10 +51,21 @@ Reihenfolge: `docs/implementation_plan.md`.
   WebSocket-Nachrichten (`web/messages.py`) sind reine Funktionen. Server und
   Handler bleiben dünn.
 - **Eine asyncio-Event-Loop**, keine Threads. Die Simulation läuft in
-  **Echtzeit** mit festem Zeitschritt.
+  **Echtzeit** mit festem Zeitschritt. Für Race Conditions an
+  `await`-Punkten gelten die Regeln R1–R4 (architecture.md §4). Jeder Browser
+  bekommt eine eigene Warteschlange („latest wins“), damit langsame Clients
+  den Broadcast nicht blockieren (ADR-07).
 - **Kompatibilität:** Die originalen `RobiAPI.py`/`Verbindung.py` müssen
-  unverändert funktionieren. Jeder TCP-Request erhält genau eine Antwortzeile.
-- **Werte aus offenen Fragen** (Sensoranzahl, Kennlinien, Port usw.) sind
+  unverändert funktionieren. Jeder nicht-leere TCP-Request erhält genau eine Antwortzeile;
+  leere Zeilen werden nicht beantwortet (COM-08, ADR-16).
+- **Robotermodell:** Robi V4.1 (Python) mit 10 Sensoren (Prompt 005).
+  Kompatibilitätsbasis sind `RobiV0_Abgabe.ipynb` und die originale `RobiAPI.py`.
+- **Einheiten:** Das Model rechnet in SI (m, s, rad) in einem mathematischen
+  Koordinatensystem (y nach oben, Winkel positiv gegen den Uhrzeigersinn).
+  Umrechnungen erfolgen nur an den Schnittstellen (ADR-15).
+- **Performance-Abnahme:** NFR-02/03/10/11. Messungen laufen lokal, unter
+  laufender Simulation, mit dokumentierter Umgebung, Dauer und Last.
+- **Werte aus offenen Fragen** (Kennlinien, Port usw.) sind
   Konfiguration bzw. Profil-Daten, keine Konstanten im Code.
 - **Vorgehen:** Entwurf top-down, Implementierung bottom-up entlang der
   Meilensteine. Ein Meilenstein ist erst abgeschlossen, wenn seine
@@ -63,12 +74,17 @@ Reihenfolge: `docs/implementation_plan.md`.
 ## Tests
 
 ```bash
-python3 -m doctest <datei>.py                # Doctests einer Datei
-python3 -m unittest discover -s tests -v     # bestehende Hook-Tests
-# ab Meilenstein M0 (geplant, siehe docs/test_strategy.md):
-pytest                                       # Doctests + Unit + Integration
-pytest -m e2e                                # End-to-End mit Steuerprogrammen (langsam)
+.venv/bin/python -m pytest                   # alles: Doctests (src + Hook), Unit, Integration, Architektur
+.venv/bin/python -m pytest -m e2e            # End-to-End mit Steuerprogrammen (langsam, ab M12)
+.venv/bin/python -m robiemu                  # Anwendung starten → http://127.0.0.1:8000/
 ```
+
+- Die Architekturtests (`tests/architecture/`) erzwingen die
+  Abhängigkeitsregel des Models und die Doctest-Pflicht für **alle**
+  Funktionen, Methoden und Klassen, auch private. Ausnahmen sind nur die
+  I/O-Einstiegspunkte in `rules.DOCTEST_EXEMPT`.
+- Bei selbst definierten Exceptions im Doctest `try/except` mit Ausgabe der
+  Meldung verwenden (der Modulpfad im Traceback ist nicht stabil).
 
 Testergebnisse werden **nie erfunden** – nur tatsächlich ausgeführte Tests
 mit ihrer echten Ausgabe werden berichtet.
@@ -90,3 +106,7 @@ mit ihrer echten Ausgabe werden berichtet.
   Benutzerbewertungen.
 - Falls ein Prompt nicht automatisch erfasst wurde, wird er über das
   Hook-Skript nachgetragen (nicht von Hand), damit Format und Hash stimmen.
+- Es gibt keine Duplikaterkennung: Jeder Prompt wird erfasst, auch
+  Wiederholungen (Prompt 005).
+- In den Ergebnisabschnitten müssen Codeblöcke immer geschlossen werden.
+  Sonst würden folgende Einträge unsichtbar (`--verify` meldet das).

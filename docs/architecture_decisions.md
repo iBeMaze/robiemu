@@ -8,19 +8,21 @@
 | ADR | Titel | Status |
 |-----|-------|--------|
 | ADR-01 | MVC als lokal gehostete Webapp | festgelegt (Prompt 003) |
-| ADR-02 | FastAPI + uvicorn, eine asyncio-Event-Loop ohne Threads | Teil festgelegt, Teil vorgeschlagen |
+| ADR-02 | FastAPI + uvicorn, eine asyncio-Event-Loop ohne Threads | Teil festgelegt, Teil vorgeschlagen; präzisiert (Review F-02/F-06) |
 | ADR-03 | TCP-Server mit `asyncio.start_server` in derselben Loop | vorgeschlagen |
 | ADR-04 | Echtzeit-Simulation mit festem Zeitschritt | vorgeschlagen |
 | ADR-05 | Model ohne Framework-Abhängigkeiten, Uhr von aussen | festgelegt (Prompt 003) / Umsetzung vorgeschlagen |
 | ADR-06 | Gemeinsame Befehlsschicht für beide Controller | vorgeschlagen |
-| ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen |
+| ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen; ergänzt um Zustellung pro Client (F-03) |
 | ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
-| ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen |
+| ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005) |
 | ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
 | ADR-11 | Kollision mit Kreis als Robi-Footprint | vorgeschlagen |
 | ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
 | ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
+| ADR-15 | SI-Einheiten und mathematisches Koordinatensystem im Model | festgelegt (Prompt 005); Dokumente nachziehen in Paket 4 |
+| ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | vorgeschlagen (Paket 2, Prompt 006) |
 
 ---
 
@@ -47,9 +49,12 @@
   Simulationsschleife bedienen (KOMP-05, NFR-02).
 - **Entscheidung:** FastAPI (Vorgabe) auf uvicorn. Alle Aufgaben laufen als
   asyncio-Tasks in **derselben** Event-Loop. Es gibt keine Threads.
-- **Begründung:** Wenn alle Zugriffe auf die Simulation sequenziell in einer
-  Loop laufen, braucht es keine Locks. Race Conditions sind ausgeschlossen
-  (KISS). asyncio skaliert problemlos auf tausende kurze Requests pro Sekunde.
+- **Begründung:** Weil die Model-API synchron ist, ist jeder Model-Aufruf
+  atomar. Locks im Model sind nicht nötig (KISS). Race Conditions an
+  `await`-Punkten bleiben möglich (F-02) und werden durch die Regeln R1–R4
+  in architecture.md §4 vermieden. Die Leistungsfähigkeit ist **nicht**
+  vorausgesetzt, sondern wird gegen NFR-02/03/10 gemessen (M8, M10). Die
+  Basislinie ohne Model (Prompt 004) liegt bei ca. 25'000 Requests/s.
 - **Alternativen:** Ein Thread für den TCP-Server mit `socketserver`. Das
   bräuchte Locks und brächte schwer testbare Nebenläufigkeitsfehler mit sich.
 - **Konsequenzen:** Keine blockierenden Aufrufe in Handlern. Die
@@ -129,9 +134,13 @@
   Bei wenigen Objekten ist der Snapshot wenige kB gross, lokal ist das
   vernachlässigbar.
 - **Alternativen:** Delta-Updates (komplexer), Polling per HTTP (träge).
+- **Zustellung (F-03):** Pro Client eine Warteschlange der Grösse 1
+  („latest wins“) mit eigenem Sender-Task und Sende-Timeout von 1 s. Der
+  Broadcast blockiert nie, langsame Clients verpassen nur Zwischenstände.
 - **Konsequenzen:** Die Grösse des Snapshots wächst mit der Szene. Sollte
   das je relevant werden, wird die statische Szene nur bei Änderungen
-  gesendet.
+  gesendet. Pro Browser gibt es einen Task mehr; das ist bei wenigen lokalen
+  Browsern vernachlässigbar.
 
 ## ADR-08 – SVG statt Canvas für die Visualisierung
 
@@ -152,7 +161,8 @@
   (Drehrichtung) und OQ-04 bis OQ-07 sind offen.
 - **Entscheidung:** Ein unveränderliches `RobotProfile` enthält Masse,
   Sensor-Montagepunkte (Position, Richtung, Typ), Kennlinien und Vorzeichen.
-  Der Code ist generisch. Das Default-Profil ist ein **Vorschlag** (V4.1).
+  Der Code ist generisch. Das Default-Profil ist **Robi V4.1 mit 10 Sensoren**
+  (festgelegt in Prompt 005). Ein 16-Sensor-Profil wird vorerst nicht umgesetzt.
 - **Begründung:** Das Design hängt so nicht von den offenen Antworten ab.
   Eine spätere Klärung ändert nur Daten, nicht die Architektur.
 - **Konsequenzen:** Auch die Anzahl der Werte in `getDistSensorValues` ergibt
@@ -189,7 +199,8 @@
   laufen nur auf Wunsch.
 - **Alternativen:** Nur `unittest` und `doctest` (keine Abhängigkeit, aber
   umständlich für asynchrone Integrationstests).
-- **Konsequenzen:** Dev-Abhängigkeiten `pytest` und `httpx` (für den
+- **Konsequenzen:** Dev-Abhängigkeiten `pytest` und `httpx2` (in M0 statt `httpx`,
+  weil Starlette `httpx` für den TestClient als veraltet markiert; für den
   FastAPI-`TestClient`).
 
 ## ADR-13 – Original-Clientbibliothek als Test-Fixture
@@ -215,3 +226,65 @@
   bevor die nächste darauf aufbaut.
 - **Konsequenzen:** Ein sichtbares Ergebnis gibt es erst ab Meilenstein M6
   (headless) bzw. M9 (Browser). Bis dahin belegen Tests den Fortschritt.
+
+## ADR-15 – SI-Einheiten und mathematisches Koordinatensystem im Model
+
+- **Kontext:** Review-Finding F-01. Der Entwurf aus Prompt 003 verwendete mm,
+  Grad und ein SVG-Koordinatensystem (y nach unten) und koppelte damit das
+  Model an die View.
+- **Entscheidung (Benutzer, Prompt 005):** Das Model rechnet in
+  **SI-Einheiten** (m, s, rad, m/s, rad/s). Es gilt ein **mathematisches
+  Koordinatensystem**: x nach rechts, **y nach oben**, Winkel positiv **gegen
+  den Uhrzeigersinn**. Umrechnungen erfolgen **an den Schnittstellen**:
+  - Sensorkennlinien → Ganzzahlwerte (z. B. mm)
+  - Protokoll-`speed` [-100, 100] → m/s
+  - Drehsinn von `turn` (W-06) → Vorzeichen der Winkelgeschwindigkeit
+  - die View spiegelt y bei der Darstellung
+- **Begründung:** Das Model ist unabhängig von der Darstellungstechnologie,
+  die Standardformeln des Differentialantriebs gelten direkt, und es gibt
+  weniger Vorzeichen- und Einheitenfehler.
+- **Konsequenzen:** `architecture.md` §3.1/§3.3/§3.4 und die Funktionsnamen in
+  `problem_decomposition.md` werden in **Paket 4** angepasst.
+
+## ADR-16 – Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen
+
+- **Kontext:** F-05 (Antwortverschiebung durch fragmentiertes CRLF),
+  Entscheid Prompt 005 (leere Zeilen unbeantwortet), Fallliste aus Prompt 006
+  (CR/LF/CRLF, Fragmentierung, mehrere Requests pro Paket, leere Zeilen,
+  unvollständige Requests, Puffergrenze). Vorgabe: möglichst einfach, Logik
+  vollständig getrennt von der Netzwerkkommunikation.
+- **Entscheidung:** Reine Funktion `split_lines(rest, data, max_line_bytes)`
+  in `tcp.protocol`:
+  - Sie trennt auf Byte-Ebene an **jedem** CR und **jedem** LF.
+  - Sie verwirft leere bzw. nur aus Leerraum bestehende Zeilen und entfernt
+    umgebenden Leerraum.
+  - Sie dekodiert als UTF-8 (ungültige Bytes werden ersetzt).
+  - Sie gibt den unvollständigen Rest zurück.
+  - Sie begrenzt Zeilen und Rest auf `max_line_bytes` (Default 1024).
+    Bei Überschreitung `LineTooLongError` → Session schliesst die Verbindung
+    (⚑ OQ-28).
+
+  Die Session (`tcp.server`) hält nur `rest` und schreibt pro Zeile genau
+  eine Antwort.
+- **Begründung:**
+  - Weil leere Zeilen keine Requests sind, ist CRLF gleich „Zeile + leere
+    Zeile“. Ein fragmentiertes CRLF ist damit **ohne** Zustandsautomat
+    korrekt. Der in review_findings.md vorgeschlagene Zustand „CR anhängig“
+    ist unnötig (KISS).
+  - Die Funktion ist ohne I/O vollständig mit Doctests testbar.
+  - Der Speicher ist begrenzt.
+  - Validiert durch einen Prototyp: 15 Doctests und ein Eigenschaftstest mit
+    2000 zufälligen Strömen. Ende-zu-Ende mit Wegwerf-Server und
+    Original-`RobiAPI`: keine Antwortverschiebung.
+- **Alternativen:**
+  - Zustandsbehafteter Splitter mit „CR anhängig“: korrekt, aber komplexer.
+  - `asyncio.StreamReader.readline()`: kennt nur LF als Trenner, koppelt die
+    Logik an das Netzwerk und hat ein Limit von 64 KiB mit eigener
+    Fehlersemantik.
+  - Überlange Zeilen bis zum nächsten Zeilenende verwerfen: schonender, aber
+    mehr Zustand (siehe OQ-28).
+- **Konsequenzen:**
+  - Pro `read` werden `rest + data` kopiert. Weil der Rest auf 1024 Bytes
+    begrenzt ist, ist das vernachlässigbar.
+  - Zeilen nur mit Leerraum werden stillschweigend ignoriert.
+
