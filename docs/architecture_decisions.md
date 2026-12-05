@@ -17,7 +17,7 @@
 | ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
 | ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005) |
 | ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
-| ADR-11 | Kollision mit Kreis als Robi-Footprint | **festgelegt** (Verhalten Prompt 013, Footprint und Details Prompt 015) |
+| ADR-11 | Kollision mit Kreis als Robi-Footprint | **festgelegt** (Verhalten Prompt 013, Details Prompt 015, Kreis um Gehäusemitte Prompt 016); umgesetzt in M4 |
 | ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
 | ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
@@ -191,11 +191,19 @@
     Die **Motor-Sollwerte bleiben erhalten**. Bewegungen, die nicht in die
     Überlappung führen (Rückwärtsfahren, Wegdrehen), werden weiterhin
     ausgeführt.
-  - **Footprint (festgelegt, Prompt 015):** Für die Kollision wird der Robi
-    als **Kreis um den Achsmittelpunkt** (Ursprung des lokalen Systems)
-    angenähert. Der Radius umschliesst die **vollständige Kontur**:
-    r = max |Ecke| (V4.1: 0.134 m). Damit ist Drehen an Ort immer möglich, weil
-    der Kreis dabei unverändert bleibt.
+  - **Footprint (festgelegt, angepasst in Prompt 016):** Für die Kollision
+    wird der Robi als **Kreis** angenähert. **Mittelpunkt (`collision_center`,
+    lokal) und Radius (`collision_radius`) sind im `RobotProfile`
+    definiert.** Für V4.1 liegt der Mittelpunkt in der **Gehäusemitte**
+    (0.04 m vor der Achse). Der Radius umschliesst die vollständige Kontur
+    **und beide Radrechtecke** (F-23); das Profil prüft das beim Erzeugen.
+    V4.1: r = 0.1102 m, bestimmt durch die äusseren Radecken. Der Ursprung der
+    Kinematik bleibt die Achsmitte. Weil der Mittelpunkt versetzt ist, wandert
+    er bei **Drehung an Ort** auf einem Kreis (Radius 0.04 m) um die Achse und
+    wird dabei geprüft: Drehen an Ort ist möglich, solange es den Kreis nicht
+    in ein Hindernis führt.
+    *(Prompt 015 hatte zunächst einen Kreis um die Achsmitte mit r = 0.134 m
+    festgelegt.)*
   - **Ergänzungen (festgelegt, Prompt 015):**
     - kein Überspringen dünner Hindernisse innerhalb eines Schritts (ENV-10)
     - Herauslösen aus einer durch manuelle Bearbeitung entstandenen
@@ -204,20 +212,24 @@
     - Encoder zählen nur die tatsächlich ausgeführte Radbewegung; bei
       vollständiger Blockade gibt es keine zusätzlichen Schritte (ENC-03)
 
-    Das Verfahren (z. B. Unterteilung des Schritts oder Suche nach dem
-    zulässigen Anteil) wird im M4-Entwurf vorgestellt.
+    **Verfahren (M4, `model/collision.py`):** Die Bahn des Mittelpunkts
+    (exakter Kreisbogen/Gerade aus `integrate_pose`) wird in gleichen
+    Zeitabständen geprüft, mit höchstens `MAX_SAMPLE_SPACING` = 2 mm Weg
+    zwischen zwei Prüfpunkten. Am ersten unzulässigen Punkt bestimmt eine
+    Bisektion den Kontakt bis auf `CONTACT_TOLERANCE` = 0.1 nm. Zulässig ist,
+    was keine Eindringtiefe über `max(EPS, Startwert)` hebt. Herleitung der
+    Schranken, Toleranzen und Messwerte: [`collision_model.md`](collision_model.md).
 - **Begründung:** KISS. Kreis-gegen-Form-Tests sind einfach und robust, und
   in jedem Winkel gibt es ein Verhalten ohne Verklemmen.
 - **Alternativen:** Polygon-Kollision mit Gleiten (genauer, aufwändiger).
-- **Konsequenzen:** Der Kreis ist konservativ. Für die angenommene
-  V4.1-Kontur (PAR-06) ist er ab Gehäuserand **vorne 0.014 m, seitlich 0.074 m
-  und hinten 0.094 m** grösser, weil die Achse nahe am Heck liegt und der Kreis
-  die Front umschliessen muss. Beim Rückwärtsfahren und seitlich wird der Robi
-  deshalb deutlich früher blockiert als der reale. Die Kollision liegt in einem
-  eigenen Modul und ist austauschbar.
-  *Hinweis für das Review (keine Änderung der Entscheidung):* Ein Kreis um die
-  Konturmitte statt um die Achse hätte für V4.1 einen Radius von 0.100 m und
-  höchstens 0.040 m Zusatzabstand.
+- **Konsequenzen:** Der Kreis bleibt konservativ, aber deutlich weniger als
+  ein Kreis um die Achse (Prompt 015: bis 0.094 m). Für die angenommene V4.1-
+  Geometrie ist er ab Gehäuserand vorne und hinten 0.030 m, seitlich 0.050 m
+  und ab der Radaussenkante 0.027 m grösser. Bei Drehung an Ort kann der
+  versetzte Kreis nahe einer Wand blockieren, wie es auch der reale Robi mit
+  seiner Front tun würde. Rechenaufwand: Ein blockierter Schritt (Bisektion)
+  kostet gemessen ca. 2.3 ms bei 6 Formen, ein freier ca. 0.17 ms; Bewertung in
+  M10 (F-20). Die Kollision liegt in einem eigenen Modul und ist austauschbar.
 
 ## ADR-12 – pytest als Testrunner (inkl. Doctests)
 

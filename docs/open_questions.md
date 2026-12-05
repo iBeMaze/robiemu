@@ -182,6 +182,8 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   umschliesst die Kontur bezüglich Achsmitte; kein Überspringen dünner
   Hindernisse (ENV-10); Herauslösen aus manuell erzeugter Überlappung
   (ENV-11); Encoder nur bei ausgeführter Bewegung (ENC-03).
+  Angepasst (Prompt 016): Kreis um die Gehäusemitte statt um die Achsmitte;
+  Mittelpunkt und Radius im Profil, Radius umschliesst auch die Räder. Umgesetzt in M4.
 
 ### Kommunikation
 

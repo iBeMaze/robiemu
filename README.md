@@ -36,7 +36,7 @@ robiemu/
 │   ├── architecture/            # Abhängigkeitsregeln, Doctest-Pflicht
 │   ├── integration/             # Webserver, WebSocket, Programmstart
 │   └── test_prompt_diary_hook.py
-├── docs/                        # Anforderungen, Architektur, Pläne, Prompt-Tagebuch
+├── docs/                        # Anforderungen, Architektur, ADRs, Kollisionsmodell, Pläne, Prompt-Tagebuch
 └── .claude/                     # Hook für das Prompt-Tagebuch
 ```
 

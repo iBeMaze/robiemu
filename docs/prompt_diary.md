@@ -2434,6 +2434,11 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
   - aus `references/` wird nichts gesammelt; die Hook-Doctests sind bei
     `pytest .` enthalten (22)
   - Aufruf aus `tests/` mit `..`: `337 passed`
+- **Nachtrag nach Commit und Push:** Commit `4212eed` („feat: implement M3
+  robot profiles and differential drive kinematics“, 15 Dateien, +1302/−26).
+  Vor dem Push: `origin/main` = `fb384d9`, ahead/behind `0 1`. Push:
+  `fb384d9..4212eed  main -> main`; danach `origin/main` = `HEAD` =
+  `4212eed`. Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - `--verify` → `OK`.
 - Dokumentprüfung: keine undefinierten oder doppelten IDs, keine offenen
   Codeblöcke.
@@ -2452,6 +2457,444 @@ Keine aufgetreten.
   bevor sie umgesetzt werden: 9.4 cm Zusatzabstand hinten können sich auf
   das Verhalten der Steuerprogramme auswirken (z. B. Rückwärtsfahren in
   `planlosFahren`).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 016 – M4 Kollision, ADR-11 (Kreis um Gehäusemitte), Findings F-21–F-23
+
+<!-- prompt-meta: {"number": 16, "sha256": "f0e6b3951e110fb667f807603f290d3226539441ce7501a0bc28a532a2661929", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:18:13+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:18:13 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M3 wurde unabhängig anhand des Commits 4212eed überprüft und wird freigegeben.
+
+Beginne mit M4 gemäss Implementierungsplan und Problem Decomposition.
+
+**Anpassung ADR-11:**
+- Übernimm deinen Vorschlag, den Kollisionskreis um die Gehäusemitte zu legen.
+- Der Koordinatenursprung für die Kinematik bleibt in der Mitte der Antriebsachse.
+- Kollisionsmittelpunkt und Kollisionsradius werden im RobotProfile definiert.
+- Der Radius muss auch die Räder vollständig einschliessen.
+- Berücksichtige den versetzten Kollisionsmittelpunkt auch bei Drehungen an Ort.
+- Aktualisiere die betroffenen Anforderungen und Architektur-Dokumente.
+
+**Implementierung:**
+- Erstelle model/collision.py.
+- Verwende die bestehenden Geometrie- und Kinematikfunktionen.
+- Verhindere das Überspringen dünner Hindernisse durch Prüfung des Bewegungspfads.
+- Berücksichtige Geradeausfahrt, Kurvenfahrt und Drehungen.
+- Reine Berührung gilt nicht als Kollision.
+- Motor-Sollwerte bleiben bei einer Kollision erhalten.
+- Encoder zählen nur tatsächlich ausgeführte Radbewegungen.
+- Das Herausfahren aus bestehenden Überlappungen muss möglich sein.
+- Bodenmarkierungen verursachen keine Kollision.
+
+**Zusätzliche Review-Findings:**
+- F-21: integrate_pose() und wheel_rotation() validieren nicht sämtliche physikalischen Eingabeparameter. In M4 beheben.
+- F-22: set_pattern_led() validiert die Datentypen nicht vollständig. Für M7 dokumentieren.
+- F-23: Die vollständige Radkontur muss beim Kollisionsradius berücksichtigt werden. In M4 beheben.
+
+Stelle vor der Implementierung die Teilprobleme, Funktionssignaturen und das Verfahren zur Verhinderung von Tunneling vor.
+
+Implementiere bottom-up gemäss CLAUDE.md mit Doctests, Unit-Tests und geeigneten Grenzfalltests.
+
+Führe alle Tests aus und dokumentiere die tatsächlichen Ergebnisse sowie allfällige Fehler im Prompt-Tagebuch.
+
+Beginne noch nicht mit M5, erstelle keinen Commit und verändere den Webserver nicht.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M3 ist freigegeben (Commit `4212eed`). **ADR-11 anpassen:**
+   - Kollisionskreis um die Gehäusemitte (Vorschlag aus Prompt 015)
+   - Ursprung der Kinematik bleibt die Achsmitte
+   - Mittelpunkt und Radius im Profil; Radius schliesst die Räder ein
+   - versetzter Mittelpunkt auch bei Drehung an Ort
+2. **M4 umsetzen** (`model/collision.py`):
+   - Bahnprüfung gegen Tunneling, Gerade, Kurve, Drehung
+   - Berührung ist keine Kollision
+   - Sollwerte bleiben, Encoder nur bei ausgeführter Bewegung
+   - Herausfahren aus Überlappung möglich
+   - Markierungen sind keine Hindernisse
+3. Findings: F-21 (Validierung `integrate_pose`/`wheel_rotation`) und F-23
+   (Radkontur im Radius) in M4 beheben, F-22 (Typen `set_pattern_led`) für
+   M7 dokumentieren.
+4. Entwurf und Tunneling-Verfahren vorher vorstellen. Kein M5, kein Commit,
+   Webserver unverändert.
+
+### Umsetzung durch die KI
+
+**Findings vorher am Code geprüft (alle zutreffend):**
+- **F-21:** NaN geht still durch, `wheel_base = 0` → `ZeroDivisionError`,
+  negativer Radabstand führt stillschweigend zu falscher Bewegung,
+  `wheel_diameter = 0` → `ZeroDivisionError`.
+- **F-22:** `row=True` und `row=1.0` werden akzeptiert, `on='nein'` wird als
+  Zeichenkette gespeichert.
+- **F-23:** Keine Radgeometrie im Profil; die Räder liegen bei ±0.07 m
+  ausserhalb des Gehäuses (±0.06 m).
+
+**Entwurf (vor der Implementierung vorgestellt):**
+- Profil-Erweiterung: `wheel_width`, `collision_center`, `collision_radius`,
+  `wheel_corners()` mit Umschliessungsprüfung.
+- Geometrie: `signed_distance`, `max_distance`.
+- `collision.py`: `penetration`, `overlap_limits` (Limit `max(EPS,
+  Startüberlappung)` für das Herauslösen), `is_admissible`,
+  `center_path_speed`, `sample_count`, `allowed_duration`, `move`,
+  `move_in_scene`, `overlaps`.
+- **Tunneling-Verfahren:**
+  - Prüfung der exakten Bahn des Mittelpunkts (Kreisbogen bzw. Gerade aus
+    `integrate_pose`) mit höchstens 2 mm Abstand zwischen den Prüfpunkten
+  - Begründung: Ein Durchqueren erfordert, dass der Mittelpunkt das Hindernis
+    kreuzt; der Abstand zu einem Prüfpunkt beträgt dann höchstens 1 mm, was
+    viel kleiner ist als r
+  - unentdeckt bleibt höchstens ein streifender Kontakt mit spacing²/(8r)
+    ≈ 4.5 µm
+  - Bisektion bis zum Kontaktpunkt
+
+**Implementierung (bottom-up):**
+- `geometry.signed_distance` und `max_distance`.
+- F-21: `_check_finite`/`_check_positive` in `kinematics.py`.
+- Profil-Erweiterung mit F-23-Prüfung.
+- `profiles.py`: `outline_center`, `_v41_profile` (Radius aus Kontur und
+  Rädern **berechnet**: 0.1102 m; Mittelpunkt 0.04 m vor der Achse). Die
+  Radbreite 0.026 m ist eine begründete Annahme.
+- `collision.py`.
+- Tests: `tests/unit/test_collision.py` (37) und 10 F-21-Tests in
+  `test_kinematics.py`.
+
+**Dokumente:**
+- ADR-11: Kreis um die Gehäusemitte, Verfahren, neue Konsequenzen inklusive
+  Rechenaufwand.
+- `requirements.md`: ENV-07, PAR-06, §7.1.
+- `open_questions.md`: OQ-09.
+- `architecture.md` §6, `problem_decomposition.md` 1.5.
+- `implementation_plan.md`: M4 ✅.
+- `review_findings.md`: F-21 bis F-23 und eine Messergänzung zu F-20.
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/collision.py`, `tests/unit/test_collision.py`
+- Geändert: `src/robiemu/model/geometry.py`, `src/robiemu/model/kinematics.py`,
+  `src/robiemu/model/robot.py`, `src/robiemu/model/profiles.py`,
+  `tests/unit/test_kinematics.py`
+- Dokumente: `docs/architecture_decisions.md`, `docs/requirements.md`,
+  `docs/open_questions.md`, `docs/architecture.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/review_findings.md`, `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver, Controller, View, Konfiguration.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- **Findings reproduziert:** siehe oben (echte Ausgaben, z. B. `Pose(x=nan,
+  y=nan, heading=nan)`, `ZeroDivisionError: float division by zero`,
+  `('nein', False, False)`).
+- Nach Geometrie und F-21: `1 failed, 286 passed`, danach `287 passed`.
+- Nach der Profil-Erweiterung: `2 failed, 288 passed`, danach `290 passed`.
+  Werte: Mittelpunkt (0.04, 0), r = 0.1102 m. Zusatzabstand vorne/hinten
+  0.0302 m, seitlich 0.0502 m, ab Radaussenkante 0.0272 m.
+- `collision.py`: Architekturtest meldete verschachtelte Funktionen, danach
+  `1 failed, 305 passed` (Doctest), danach `306 passed`.
+- Kollisionstests, erster Lauf: `1 failed, 107 passed in 35.12s`.
+- **Laufzeitmessung** pro Schritt (dt = 10 ms, 6 Formen):
+  - freie Fahrt: **170 µs**
+  - blockiert: **3517 µs**
+  - nach der Umstellung der Bisektion auf eine Positionstoleranz:
+    **2269 µs**
+  - Kollisionstests danach: `52 passed in 6.75s`
+- **Mutationsprobe M4** (Lauf mit `-x`, stoppt beim ersten Fehler):
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | C1 kein Herauslösen | `1 failed` |
+  | C2 nur Endpunkt prüfen | `1 failed` |
+  | C3 Berührung = Kollision | `1 failed` |
+  | C4 Kreis an der Achse | `1 failed` |
+  | C5 Kollision ignoriert | `1 failed` |
+  | C6 Radius ohne Räder (F-23) | `1 failed` |
+  | C7 `signed_distance` ohne Vorzeichen | `1 failed` |
+
+  Alle erkannt, die Originale sind wiederhergestellt.
+- **Gesamtlauf:** `pytest` und `pytest .` je `408 passed, 1 warning`.
+- `--verify` → `OK`. Webserver unverändert. Das Model importiert nur die
+  Standardbibliothek (`collections.abc`, `dataclasses`, `enum`, `typing`,
+  `math`, `re`) und Model-Module.
+- **Abnahme M4** („Robi stoppt an der Wand. Freie Fahrt ist
+  unbeeinflusst.“): erfüllt. Zusätzlich abgedeckt:
+  - dünne Wände (bis 1 µm) bei dt bis 100 s
+  - Pfosten auf einer Kurvenbahn mit einem einzigen Zeitschritt
+  - ein grosser Schritt gegen viele kleine am Kontakt
+  - Drehung an Ort an Front- und Seitenwand (versetzter Mittelpunkt)
+  - Berührung, Markierungen, Herauslösen, Encoder
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Unvollständig geschriebene Datei:** Die erste Fassung von `collision.py`
+  bestand nur aus Kopf und Imports, darunter ein **erfundener** Import
+  `integrate_pose_placeholder` aus `geometry`. Er existiert nicht und wäre
+  beim Import gescheitert. Die Datei wurde vor jeder Ausführung vollständig
+  neu geschrieben.
+- **Regel aus M2 erneut verletzt:** Verschachtelte Hilfsfunktionen
+  (`allowed_duration.center_at`, `.ok`) ohne Doctest. Die Architekturprüfung
+  hat sie erkannt; sie wurden als `_center_at`/`_admissible_at`
+  herausgezogen.
+- **Falsches Doctest-Beispiel, das das Tunnel-Problem zeigt:** `_admissible_at`
+  nach 10 s erwartete „unzulässig“, lieferte aber „zulässig“, weil der Robi
+  rechnerisch schon **hinter** der Wand stand. Das Beispiel wurde auf 4 s
+  korrigiert. Der 10-s-Fall ist als dokumentierte Begründung für die
+  Bahnprüfung im Docstring geblieben.
+- **Testaufbau falsch:** Im Überlappungstest überlappten Robi und Hindernis
+  gar nicht (Abstand 0.21 m > 0.11 + 0.05 m). Das Hindernis wurde auf
+  0.15 m korrigiert.
+- **Gleitkomma** (`(-0.04 + 0.12) / 2 = 0.039999999999999994`, nachgerechnet):
+  Die Doctests in `profiles.py` runden jetzt. `signed_distance` auf dem
+  Polygonrand lieferte `-0.0`; korrigiert.
+- **Willkürlicher Parameter:** 40 feste Bisektionsschritte hatten keine
+  Begründung. Ersetzt durch die Positionstoleranz `CONTACT_TOLERANCE`
+  = 0.1 nm (≈ 24 Schritte).
+
+### Korrekturen und Erkenntnisse
+
+- Ein Kreis um die Gehäusemitte reduziert den konservativen Zusatzabstand von
+  bis zu 9.4 cm auf höchstens 5 cm. Die Räder bestimmen jetzt den Radius;
+  ohne F-23 wäre er zu klein gewesen.
+- Der versetzte Mittelpunkt macht Drehungen an Ort kollisionsrelevant. Das
+  ist physikalisch richtig und getestet (Seitenwand).
+- Laufzeit messen statt schätzen: Die Bisektion bei blockiertem Robi dominiert
+  (2.3 ms pro Schritt). Für M10 ist eine Broad Phase dokumentiert, ohne
+  vorzeitige Optimierung.
+- Nur den Endpunkt eines Schritts zu prüfen, führt nachweislich zu Tunneling
+  (Doctest-Beispiel, Mutation C2).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 017 – Webserver starten (läuft bereits)
+
+<!-- prompt-meta: {"number": 17, "sha256": "ab0c204abf9dbe7fdb07ea4abc345144774f9d7d705991990858ad4d6c46e9c6", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:29:27+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:29:27 +0100
+
+### Originalprompt
+
+```text
+starte den webserver
+```
+
+### Ziel des Prompts
+
+Die Webapp lokal starten, damit der Benutzer sie im Browser prüfen kann.
+
+### Umsetzung durch die KI
+
+- Vor dem Start geprüft, ob bereits ein Server läuft: Port 8000 antwortet mit
+  `200`; Prozess `.venv/bin/python -m robiemu` (PID 333276) läuft seit
+  Prompt 012.
+- **Kein zweiter Start** (er wäre am belegten Port gescheitert) und kein
+  Neustart nötig: Seit dem Start wurde nur Model-Code geändert. Der Web-Code
+  (Controller, View, App, Konfiguration) ist laut `git diff` gegenüber dem
+  letzten Commit unverändert.
+- Die Weboberfläche zeigt weiterhin die M0-Startseite. Die Simulation ist im
+  Browser erst ab M9 sichtbar.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (Eintrag 017). Kein Code geändert.
+
+### Tests und Testergebnisse
+
+- `GET http://127.0.0.1:8000/` → `200`.
+- WebSocket: `hello` = `{"type":"hello","app":"RobiEmu","version":"0.1.0"}`,
+  `ping` → `pong` mit `id` 1.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine aufgetreten.
+
+### Korrekturen und Erkenntnisse
+
+- Vor einem Start prüfen, ob der Dienst schon läuft. Das vermeidet
+  Portkonflikte und doppelte Prozesse.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 018 – M4-Freigabe: Kollisionsmodell dokumentiert, Commit und Push
+
+<!-- prompt-meta: {"number": 18, "sha256": "212a89331958f87e4842d17f03ab1044c7f07078cea2ce0c4628d8c5ec057d3e", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:30:07+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:30:07 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M4 wird auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Die Anpassung des Kollisionskreises inklusive Radgeometrie wird akzeptiert.
+
+Dokumentiere zusätzlich:
+- Die mathematische Herleitung und die Gültigkeitsgrenzen der maximalen Eindringtiefe bei einem Prüfabstand von 2 mm.
+- Die numerischen Toleranzen der Kollisionsberechnung.
+- Die bisherigen Performance-Messwerte inklusive Testbedingungen.
+- Eine mögliche Reduktion der Genauigkeit bei der Kontaktpunktbestimmung als Optimierungskandidat für M10.
+
+Nimm vorerst keine weiteren Performance-Optimierungen vor.
+
+Überprüfe vor dem Commit:
+
+- Sämtliche 408 Tests bestehen mit pytest und pytest .
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- M4 ist im Implementierungsplan als abgeschlossen markiert.
+- F-21 und F-23 sind als behoben dokumentiert.
+- F-22 bleibt für M7 und F-20 für M10 offen.
+- ADR-11, RobotProfile und die betroffenen Requirements sind konsistent.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M4 collision detection and motion resolution
+
+Pushe auf origin/main.
+
+Beginne noch nicht mit M5. Zuerst erfolgt die unabhängige Codeprüfung von M4.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M4 vorläufig freigeben; Kollisionskreis inklusive Radgeometrie
+   akzeptiert.
+2. Zusätzlich dokumentieren:
+   - Herleitung und Gültigkeitsgrenzen der maximalen Eindringtiefe bei 2 mm
+     Prüfabstand
+   - numerische Toleranzen
+   - bisherige Performance-Messwerte mit Testbedingungen
+   - reduzierte Kontaktgenauigkeit als Optimierungskandidat für M10
+
+   Keine Performance-Optimierungen.
+3. Prüfpunkte:
+   - 408 Tests mit `pytest` und `pytest .`
+   - `--verify`
+   - Mutationen rückgängig
+   - M4 ✅
+   - F-21/F-23 behoben, F-22 (M7) und F-20 (M10) offen
+   - Konsistenz von ADR-11, Profil und Requirements
+   - keine Referenz- oder temporären Dateien
+4. Commit „feat: implement M4 collision detection and motion resolution“,
+   Push. Kein M5.
+
+### Umsetzung durch die KI
+
+**Herleitung nachgerechnet und empirisch geprüft** (Skript, nicht Teil der
+Testsuite, damit die Testzahl 408 bleibt):
+- **Gerade:** `r − √(r² − δ²/4)` = **4.5371 µm** (Näherung δ²/(8r) =
+  4.5370 µm). Ein konstruierter Worst Case (Punkthindernis mittig zwischen
+  zwei Prüfpunkten, an beiden genau berührend) wurde **nicht** erkannt, die
+  grösste Eindringtiefe entlang der Bahn betrug **4.5371 µm**. Die Schranke
+  ist scharf.
+- **Bogen:** zusätzlich die Bogenhöhe δ²/(8ρ). Der Bahnradius des
+  Mittelpunkts ist mindestens |collision_center.x| = 0.04 m (Momentanpol auf
+  der Radachse), daher Sagitta ≤ **12.5 µm** (gemessen 12.4993 µm) und
+  Schranke ≤ **17.04 µm**.
+
+**Messwerte wiederholt** (5 × 2000 Schritte, Beispielszene mit 6 Formen,
+dt = 10 ms):
+- frei `drive(100)`: Median 178.2 µs
+- frei `turn(100)`: Median 176.0 µs
+- blockiert: Median 2276.8 µs (2215.9–2310.2)
+
+**Neues Dokument `docs/collision_model.md`:**
+- §1 Modell
+- §2 Herleitung (Gerade, Bogen), Gültigkeitsgrenzen (konstante
+  Radgeschwindigkeit, statische Hindernisse, δ ≪ r und δ ≪ ρ_min,
+  Grobschranke δ/2, kein Durchqueren, Endposition immer zulässig),
+  empirische Prüfung
+- §3 Toleranztabelle (EPS, Limit je Form, Prüfabstand, `sample_count`-Slack,
+  `CONTACT_TOLERANCE`, sinc-Reihe, Encoder-Toleranz, Gleitkommaauflösung) und
+  deren Zusammenspiel
+- §4 Optimierungskandidaten K-1 (Kontaktgenauigkeit reduzieren, mit Folgen)
+  bis K-4, nur als Schätzung
+- §5 alle bisherigen Messwerte mit Testbedingungen (Prompts 004, 007, 016,
+  018)
+
+**Verlinkt** aus ADR-11, F-20 (`review_findings.md`), M10
+(`implementation_plan.md`) und README.
+
+**Konsistenzprüfung per Skript:** Profil (r = 0.1102, Mittelpunkt x = 0.04,
+Radbreite 0.026), ADR-11, ENV-07, PAR-06 und `collision_model.md` stimmen
+überein. Der alte Radius 0.134 m steht nur noch in der als historisch
+markierten Notiz in ADR-11.
+
+**Prüfpunkte:**
+- Mutationsmuster aus M1 bis M4 in 6 Modulen: keine; Originalzeilen
+  vollständig; keine Rückstände.
+- M4 ✅; F-21/F-23 behoben; F-22 → M7, F-20 → M10.
+- Index: 17 Dateien, keine verdächtigen.
+
+**Commit und Push:** siehe Nachtrag.
+
+### Betroffene Dateien
+
+- Neu: `docs/collision_model.md`
+- Geändert in diesem Prompt: `src/robiemu/model/collision.py` (nur
+  Docstring: korrigierte Schranke), `docs/architecture_decisions.md`,
+  `docs/review_findings.md`, `docs/implementation_plan.md`, `README.md`,
+  `docs/prompt_diary.md`
+- Commit zusätzlich der M4-Stand aus Prompt 016
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, 16 Kerne, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- `pytest` → `408 passed, 1 warning`; `pytest .` → `408 passed, 1 warning`.
+- `--verify` → `OK`.
+- Ergebnisse der Rechnungen und Messungen: siehe oben (echte Ausgaben).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Unvollständige Aussage der KI aus Prompt 016:** Im Modul-Docstring von
+  `collision.py` und im Tagebuch 016 stand pauschal „≈ 4.5 µm“ als maximale
+  unentdeckte Eindringtiefe. Das gilt nur für **gerade** Bahnen. Die
+  Nachrechnung zeigte zusätzlich die Bogenhöhe von bis zu 12.5 µm bei
+  Drehung an Ort, also insgesamt ≤ 17.04 µm. Der Docstring ist korrigiert,
+  `collision_model.md` enthält eine Korrekturnotiz. Eintrag 016 bleibt als
+  historischer Stand unverändert.
+- **Falsche Zahl im neuen Dokument:** Zunächst hiess es, die
+  Gleitkommaauflösung liege „sieben Grössenordnungen“ unter den Toleranzen.
+  Nachgerechnet sind es 5.65 (`CONTACT_TOLERANCE`) bzw. 6.65 (`EPS`).
+  Korrigiert vor dem Commit.
+
+### Korrekturen und Erkenntnisse
+
+- Fehlerschranken immer für alle Bahnformen herleiten. Der „einfache“ Fall
+  (Gerade) war nicht der schlechteste.
+- Eine Schranke ist erst belastbar, wenn ein konstruierter Worst Case sie
+  erreicht (scharf) und nicht überschreitet.
+- Zahlen in neu geschriebener Dokumentation genauso nachrechnen wie Code.
 
 ### Manuelle Verifikation durch den Benutzer
 

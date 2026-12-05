@@ -280,3 +280,31 @@ def test_invalid_profiles_are_rejected(change: dict) -> None:
 
 def test_wheel_rotation_sign_follows_motion() -> None:
     assert wheel_rotation(0.1, 0.065, 1.0) > 0 > wheel_rotation(-0.1, 0.065, 1.0)
+
+
+# --------------------------------------------------------------------------- Regression F-21
+
+
+@pytest.mark.parametrize(("args", "message"), [
+    ((float("nan"), 0.1, 0.14, 1.0), "v_left"),
+    ((0.1, float("inf"), 0.14, 1.0), "v_right"),
+    ((0.1, 0.1, 0.0, 1.0), "wheel_base"),
+    ((0.1, 0.1, -0.14, 1.0), "wheel_base"),
+    ((0.1, 0.1, float("nan"), 1.0), "wheel_base"),
+    ((0.1, 0.1, 0.14, float("nan")), "Zeitschritt"),
+])
+def test_integrate_pose_validates_physical_inputs(args, message: str) -> None:
+    """F-21: keine stillen NaN-Ergebnisse, kein ZeroDivisionError, kein negativer Radabstand."""
+    with pytest.raises(ValueError, match=message):
+        integrate_pose(ORIGIN, *args)
+
+
+@pytest.mark.parametrize(("args", "message"), [
+    ((float("nan"), 0.065, 1.0), "speed"),
+    ((0.1, 0.0, 1.0), "wheel_diameter"),
+    ((0.1, -0.065, 1.0), "wheel_diameter"),
+    ((0.1, 0.065, -1.0), "Zeitschritt"),
+])
+def test_wheel_rotation_validates_physical_inputs(args, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        wheel_rotation(*args)

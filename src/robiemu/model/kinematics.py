@@ -71,6 +71,33 @@ def sinc(x: float) -> float:
     return math.sin(x) / x
 
 
+def _check_finite(name: str, value: float) -> None:
+    """Wert muss eine endliche Zahl sein (F-21).
+
+    >>> _check_finite("v_left", 0.1)
+    >>> _check_finite("v_left", float("nan"))
+    Traceback (most recent call last):
+    ...
+    ValueError: v_left muss endlich sein: nan
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} muss endlich sein: {value}")
+
+
+def _check_positive(name: str, value: float) -> None:
+    """Wert muss endlich und > 0 sein (F-21).
+
+    >>> _check_positive("wheel_base", 0.14)
+    >>> _check_positive("wheel_base", 0.0)
+    Traceback (most recent call last):
+    ...
+    ValueError: wheel_base muss positiv sein: 0.0
+    """
+    _check_finite(name, value)
+    if value <= 0:
+        raise ValueError(f"{name} muss positiv sein: {value}")
+
+
 def _check_dt(dt: float) -> None:
     """Zeitschritt muss endlich und ≥ 0 sein.
 
@@ -102,8 +129,22 @@ def integrate_pose(pose: Pose, v_left: float, v_right: float, wheel_base: float,
     >>> p = integrate_pose(Pose(0.0, 0.0, 0.0), 0.1 * (r - b / 2) / r, 0.1 * (r + b / 2) / r, b, math.pi / 2 * r / 0.1)
     >>> round(p.x, 9), round(p.y, 9), round(p.heading, 9) == round(math.pi / 2, 9)
     (0.5, 0.5, True)
+
+    Ungültige physikalische Eingaben werden abgelehnt (F-21):
+
+    >>> integrate_pose(Pose(0.0, 0.0, 0.0), float("nan"), 0.1, 0.14, 1.0)
+    Traceback (most recent call last):
+    ...
+    ValueError: v_left muss endlich sein: nan
+    >>> integrate_pose(Pose(0.0, 0.0, 0.0), 0.1, 0.1, -0.14, 1.0)
+    Traceback (most recent call last):
+    ...
+    ValueError: wheel_base muss positiv sein: -0.14
     """
     _check_dt(dt)
+    _check_finite("v_left", v_left)
+    _check_finite("v_right", v_right)
+    _check_positive("wheel_base", wheel_base)
     v = (v_left + v_right) / 2
     omega = (v_right - v_left) / wheel_base
     half_turn = omega * dt / 2
@@ -123,8 +164,14 @@ def wheel_rotation(speed: float, wheel_diameter: float, dt: float) -> float:
     True
     >>> wheel_rotation(-0.1, 0.05, 0.5)
     -2.0
+    >>> wheel_rotation(0.1, 0.0, 1.0)
+    Traceback (most recent call last):
+    ...
+    ValueError: wheel_diameter muss positiv sein: 0.0
     """
     _check_dt(dt)
+    _check_finite("speed", speed)
+    _check_positive("wheel_diameter", wheel_diameter)
     return speed * dt / (wheel_diameter / 2)
 
 

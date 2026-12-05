@@ -455,3 +455,27 @@ M2 wurde unabhängig geprüft und freigegeben.
 | F-19 | Extrem grosse Ganzzahlen verursachen in `scene_io.py` bei `math.isfinite()` einen unbehandelten `OverflowError` | `scene_from_dict` mit `arena.width = 10**400` → `OverflowError: int too large to convert to float` (statt `SceneFormatError`). Realistisch, weil `json.loads` lange Ganzzahlliterale als `int` liefert. `10**308` ist noch darstellbar und wird akzeptiert. | **zutreffend** | `_number` wandelt zuerst mit `float()` um und fängt `OverflowError` als `SceneFormatError` („Zahl ausserhalb des darstellbaren Bereichs“) ab; danach Endlichkeitsprüfung. Doctest und Regressionstest (3 Pfade, über JSON). Gegenprobe gegen `fb384d9`: `3 failed`. | **behoben** (M3, Prompt 014) |
 | F-20 | `obstacle_shapes()` erzeugt die Randwände bei jedem Aufruf neu | Zutreffend: `Arena.wall_shapes()` baut 4 Polygone (inkl. Validierung) pro Aufruf. Die Auswirkung ist ohne Messung unbekannt. | **zutreffend**, Relevanz offen | **Keine vorzeitige Optimierung.** Untersuchen bei den Performance-Messungen in M10 (NFR-02/03), z. B. Profiling der Sensorberechnung pro Request. | offen → **M10** |
 
+---
+
+## Fünftes Review (M3, Commit `4212eed`, Prompt 016)
+
+M3 wurde unabhängig geprüft und freigegeben.
+
+| ID | Finding | Prüfung (Prompt 016) | Bewertung | Korrektur / Vorgehen | Status |
+|----|---------|----------------------|-----------|----------------------|--------|
+| F-21 | `integrate_pose()` und `wheel_rotation()` validieren nicht alle physikalischen Eingaben | `v_left = nan` → Pose aus NaN (still); `wheel_base = 0` → `ZeroDivisionError`; `wheel_base = −0.14` → stillschweigend falsche Bewegung; `v_right = inf` → `math domain error`; `wheel_diameter = 0` → `ZeroDivisionError`; `speed = nan` → `nan` | **zutreffend** | `_check_finite`/`_check_positive` in `kinematics.py`: Geschwindigkeiten endlich, Radabstand und Raddurchmesser endlich und > 0. Doctests und 10 Regressionstests. | **behoben** (M4, Prompt 016) |
+| F-22 | `set_pattern_led()` validiert die Datentypen nicht vollständig | `row=True` und `row=1.0` werden als Zeile 1 akzeptiert; `on='nein'` wird als Zeichenkette gespeichert; `row='1'` → `TypeError` | **zutreffend** | Typprüfung (Ganzzahlen ohne `bool`, `on` als `bool`) zusammen mit dem Protokoll-Parsing von `setPatternLED` (W-05, LED-02) | offen → **M7** |
+| F-23 | Die vollständige Radkontur muss im Kollisionsradius berücksichtigt werden | Das Profil kannte keine Radgeometrie; bei b = 0.14 m liegen die Radmitten bei ±0.07 m, also ausserhalb des Gehäuses (±0.06 m). Ein Radius nur über die Kontur (0.100 m um die Gehäusemitte) schlösse die Räder nicht ein. | **zutreffend** | Profil um `wheel_width` (Annahme 0.026 m), `collision_center`, `collision_radius` und `wheel_corners()` erweitert. `__post_init__` prüft, dass der Kreis Kontur **und** Räder umschliesst. V4.1: r = 0.1102 m (berechnet). Gegenprobe-Test und Mutation C6. | **behoben** (M4, Prompt 016) |
+
+**Ergänzung zu F-20 (Messung in M4):** Ein Simulationsschritt mit
+Kollisionsprüfung kostet bei 6 Formen (Beispielszene) gemessen ca. 0.17 ms
+bei freier Fahrt und ca. 2.3 ms, wenn der Robi an einer Wand blockiert ist
+(Bisektion bei jedem Schritt; vorher 3.5 ms mit festen 40 Halbierungen).
+Kandidat für M10: Vorauswahl nur der Formen nahe der Bahn (Broad Phase).
+Keine Optimierung vor der Messung in M10.
+
+**Ergänzung Prompt 018:** Wiederholte Messung (5 × 2000 Schritte): frei
+Median 178.2 µs, blockiert Median 2276.8 µs. Optimierungskandidaten K-1
+(Kontaktgenauigkeit reduzieren) bis K-4, alle Messwerte mit Testbedingungen
+und die Herleitung der Eindringtiefen-Schranke stehen in
+[`collision_model.md`](collision_model.md). F-20 bleibt offen für M10.

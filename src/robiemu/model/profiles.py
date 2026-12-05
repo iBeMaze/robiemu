@@ -16,6 +16,9 @@ Radabstand b       0.14 m                     **Annahme** (PAR-06)
 Raddurchmesser d   0.065 m                    **Annahme** (PAR-06)
 v_max              ω_max · b / 2 ≈ 0.098 m/s  **abgeleitet** aus den Annahmen oben
 Kontur, Sensoren   siehe unten                **Annahme** (PAR-06)
+Radbreite          0.026 m                    **Annahme** (PAR-06)
+Kollisionskreis    Gehäusemitte, r ≈ 0.110 m  **abgeleitet** (ADR-11, F-23): umschliesst
+                                              Kontur und Räder
 =================  =========================  ==========================================
 
 Begründung der Annahmen (alle noch zu validieren, OQ-16):
@@ -28,9 +31,15 @@ Begründung der Annahmen (alle noch zu validieren, OQ-16):
   angebrachten Rädern. Es gibt keine Massangaben. Gewählt sind Werte in der
   Grössenordnung eines kleinen Schulroboters: Gehäuse 0.16 m × 0.12 m,
   Antriebsachse 0.04 m vor dem Heck (Räder im hinteren Teil der Abbildung).
-* **Raddurchmesser 0.065 m:** Die Räder im Foto (DOC4 S. 5) entsprechen in Form
-  und Grösse gängigen 65-mm-Hobbyrädern. Der Durchmesser beeinflusst nur die
-  Encoder-Zählung, nicht die Bewegung.
+* **Raddurchmesser 0.065 m, Radbreite 0.026 m:** Die Räder im Foto (DOC4 S. 5)
+  entsprechen in Form und Grösse gängigen 65-mm-Hobbyrädern (typisch etwa 26 mm
+  breit). Der Durchmesser beeinflusst die Encoder-Zählung, beide Masse den
+  Kollisionskreis. Bei b = 0.14 m ragen die Räder seitlich über das Gehäuse
+  hinaus (Radmitte bei ±0.07 m, Gehäuse ±0.06 m), wie in der Zeichnung.
+* **Kollisionskreis (ADR-11):** Der Mittelpunkt liegt in der Gehäusemitte
+  (Mitte des Konturrechtecks, 0.04 m vor der Achse). Der Radius ist der
+  grösste Abstand zu einer Kontur- oder Radecke und wird berechnet, nicht
+  geschätzt.
 * **Sensorpositionen:** Proportional zur Zeichnung DOC4 S. 5 auf die
   angenommene Kontur übertragen (vorne 2/3, diagonal 4/5, seitlich 6/7,
   hinten 8/9, Boden 0/1 vorne innen). Blickrichtungen gemäss Pfeilen.
@@ -39,8 +48,9 @@ Begründung der Annahmen (alle noch zu validieren, OQ-16):
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
-from robiemu.model.geometry import Vec2
+from robiemu.model.geometry import Vec2, max_distance
 from robiemu.model.robot import RobotProfile, SensorKind, SensorMount
 
 CALIBRATED_MAX_ANGULAR_SPEED = (math.pi / 2) / 2.25 * (100 / 50)
@@ -51,6 +61,7 @@ V41_WHEEL_DIAMETER = 0.065     # m, Annahme PAR-06
 V41_REAR = -0.04               # m, Heck relativ zur Achse (Annahme PAR-06)
 V41_FRONT = 0.12               # m, Front relativ zur Achse (Annahme PAR-06)
 V41_HALF_WIDTH = 0.06          # m, halbe Gehäusebreite (Annahme PAR-06)
+V41_WHEEL_WIDTH = 0.026        # m, Radbreite (Annahme PAR-06)
 
 
 def max_wheel_speed_for(max_angular_speed: float, wheel_base: float) -> float:
@@ -62,6 +73,16 @@ def max_wheel_speed_for(max_angular_speed: float, wheel_base: float) -> float:
     0.09772
     """
     return max_angular_speed * wheel_base / 2
+
+
+def outline_center(outline: tuple[Vec2, ...]) -> Vec2:
+    """Mitte des achsenparallelen Begrenzungsrechtecks einer Kontur (Gehäusemitte).
+
+    >>> outline_center((Vec2(-0.04, -0.06), Vec2(0.12, -0.06), Vec2(0.12, 0.06), Vec2(-0.04, 0.06))).rounded()
+    Vec2(x=0.04, y=0.0)
+    """
+    xs, ys = [v.x for v in outline], [v.y for v in outline]
+    return Vec2((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
 
 
 def _v41_sensors() -> tuple[SensorMount, ...]:
@@ -88,17 +109,33 @@ def _v41_sensors() -> tuple[SensorMount, ...]:
     )
 
 
-ROBI_V4_1 = RobotProfile(
-    name="Robi V4.1 (Python)",
-    outline=(
+def _v41_profile() -> RobotProfile:
+    """Baut das V4.1-Profil; der Kollisionskreis wird aus Kontur und Rädern berechnet.
+
+    >>> profile = _v41_profile()
+    >>> profile.collision_center.rounded(), round(profile.collision_radius, 4)
+    (Vec2(x=0.04, y=0.0), 0.1102)
+    """
+    outline = (
         Vec2(V41_REAR, -V41_HALF_WIDTH), Vec2(V41_FRONT, -V41_HALF_WIDTH),
         Vec2(V41_FRONT, V41_HALF_WIDTH), Vec2(V41_REAR, V41_HALF_WIDTH),
-    ),
-    wheel_base=V41_WHEEL_BASE,
-    wheel_diameter=V41_WHEEL_DIAMETER,
-    max_wheel_speed=max_wheel_speed_for(CALIBRATED_MAX_ANGULAR_SPEED, V41_WHEEL_BASE),
-    turn_positive_clockwise=True,
-    encoder_ticks_per_rev=528,
-    sensors=_v41_sensors(),
-)
+    )
+    base = RobotProfile(
+        name="Robi V4.1 (Python)",
+        outline=outline,
+        wheel_base=V41_WHEEL_BASE,
+        wheel_diameter=V41_WHEEL_DIAMETER,
+        max_wheel_speed=max_wheel_speed_for(CALIBRATED_MAX_ANGULAR_SPEED, V41_WHEEL_BASE),
+        turn_positive_clockwise=True,
+        encoder_ticks_per_rev=528,
+        sensors=_v41_sensors(),
+        wheel_width=V41_WHEEL_WIDTH,
+        collision_center=outline_center(outline),
+        collision_radius=1.0,  # vorläufig gross genug; wird unten exakt berechnet
+    )
+    radius = max_distance(base.collision_center, base.outline + base.wheel_corners())
+    return replace(base, collision_radius=radius)
+
+
+ROBI_V4_1 = _v41_profile()
 """Standardprofil Robi V4.1 (10 Sensoren). Annahmen siehe Modul-Docstring."""

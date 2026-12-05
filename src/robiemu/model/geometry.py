@@ -647,3 +647,29 @@ def rotate_shape(shape: Shape, angle: float, pivot: Vec2) -> Shape:
     if isinstance(shape, Circle):
         return Circle(pivot + (shape.center - pivot).rotated(angle), shape.radius)
     return Polygon(tuple(pivot + (v - pivot).rotated(angle) for v in shape.vertices))
+
+
+def signed_distance(shape: Shape, point: Vec2) -> float:
+    """Abstand eines Punkts zum Rand einer Form; negativ im Inneren, 0 auf dem Rand.
+
+    >>> signed_distance(Circle(Vec2(0.0, 0.0), 1.0), Vec2(3.0, 0.0))
+    2.0
+    >>> signed_distance(Circle(Vec2(0.0, 0.0), 1.0), Vec2(0.25, 0.0))
+    -0.75
+    >>> square = rectangle(0.0, 0.0, 2.0, 2.0)
+    >>> signed_distance(square, Vec2(3.0, 1.0)), signed_distance(square, Vec2(0.5, 1.0)), signed_distance(square, Vec2(2.0, 1.0))
+    (1.0, -0.5, 0.0)
+    """
+    if isinstance(shape, Circle):
+        return (point - shape.center).length() - shape.radius
+    distance = min(point_segment_distance(point, a, b) for a, b in shape.edges())
+    return -distance if distance > 0 and point_in_polygon(point, shape) else distance
+
+
+def max_distance(center: Vec2, points: tuple[Vec2, ...]) -> float:
+    """Grösster Abstand von ``center`` zu einem der Punkte (Radius eines umschliessenden Kreises).
+
+    >>> max_distance(Vec2(0.0, 0.0), (Vec2(3.0, 4.0), Vec2(-1.0, 0.0)))
+    5.0
+    """
+    return max((p - center).length() for p in points)

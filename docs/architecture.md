@@ -492,6 +492,6 @@ robiemu/
 | W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` (vorläufig festgelegt, Prompt 013; Validierung PAR-09) |
 | ~~OQ-07~~ Begrenzung, Dynamik | `robot.clamp_speed` | **festgelegt (Prompt 013):** begrenzen, Sollwerte sofort, keine Rampe |
 | OQ-08 Port | `config.tcp_port` | 3000 |
-| ~~OQ-09~~ Kollision | `collision.resolve_motion` | **festgelegt (Prompt 013/015):** Kreis um Achsmitte, Radius umschliesst Kontur; blockieren, Sollwerte bleiben, Rückwärts/Drehen möglich, kein Tunneln, Herauslösen, Encoder nur bei Bewegung (M4) |
+| ~~OQ-09~~ Kollision | `RobotProfile.collision_center/collision_radius`, `collision.move` | **festgelegt (Prompt 013/015/016), umgesetzt in M4:** Kreis um die Gehäusemitte, umschliesst Kontur und Räder; blockieren, Sollwerte bleiben, kein Tunneln (Bahnprüfung + Bisektion), Herauslösen, Encoder nur bei Bewegung |
 | OQ-14/15 Sitzung | `config` + `tcp.server` | zweite Verbindung abweisen, Timeout 60 s, stop beim Trennen |
 | OQ-25 manuell vs. TCP | `web.app` | manuelle Fahrbefehle gesperrt, solange TCP verbunden |

@@ -11,6 +11,8 @@ Konventionen:
 * Der Drehsinn von ``turn`` ist im Profil konfigurierbar (MOT-13).
 * Encoder werden als kontinuierlicher Radwinkel geführt (keine Rundungsverluste);
   die Umrechnung in Schritte erfolgt in :mod:`robiemu.model.kinematics`.
+* Kollision (ADR-11, M4): Kreis mit ``collision_center`` (lokal, z. B. Gehäusemitte)
+  und ``collision_radius``; er muss Kontur **und** Räder umschliessen (F-23).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from robiemu.model.geometry import Polygon, Pose, Vec2, contains
+from robiemu.model.geometry import EPS, Polygon, Pose, Vec2, contains, max_distance
 
 MAX_COMMAND = 100
 LED_ROWS = 4
@@ -103,9 +105,12 @@ class RobotProfile:
     turn_positive_clockwise: bool
     encoder_ticks_per_rev: int
     sensors: tuple[SensorMount, ...]
+    wheel_width: float
+    collision_center: Vec2
+    collision_radius: float
 
     def __post_init__(self) -> None:
-        """Validiert alle Parameter (endlich, positiv, Sensorindizes 0..n-1, Kontur).
+        """Validiert alle Parameter (endlich, positiv, Sensorindizes 0..n-1, Kontur, Kollisionskreis).
 
         >>> from robiemu.model.profiles import ROBI_V4_1
         >>> replace(ROBI_V4_1, wheel_base=0.0)
@@ -120,8 +125,12 @@ class RobotProfile:
         Traceback (most recent call last):
         ...
         ValueError: Sensorindizes müssen 0..n-1 lückenlos sein: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        >>> replace(ROBI_V4_1, collision_radius=0.1)
+        Traceback (most recent call last):
+        ...
+        ValueError: Kollisionskreis umschliesst Kontur und Räder nicht (benötigt >= 0.1102 m)
         """
-        for name in ("wheel_base", "wheel_diameter", "max_wheel_speed"):
+        for name in ("wheel_base", "wheel_diameter", "max_wheel_speed", "wheel_width", "collision_radius"):
             value = getattr(self, name)
             _require_finite(**{name: value})
             if value <= 0:
@@ -136,6 +145,27 @@ class RobotProfile:
             raise ValueError(f"Sensorindizes müssen 0..n-1 lückenlos sein: {indices}")
         if not contains(Polygon(self.outline), Vec2(0.0, 0.0)):
             raise ValueError("Kontur muss den Achsmittelpunkt (Ursprung) enthalten")
+        if not self.collision_center.is_finite():
+            raise ValueError(f"collision_center muss endlich sein: {self.collision_center}")
+        needed = max_distance(self.collision_center, self.outline + self.wheel_corners())
+        if self.collision_radius < needed - EPS:
+            raise ValueError(f"Kollisionskreis umschliesst Kontur und Räder nicht (benötigt >= {needed:.4f} m)")
+
+    def wheel_corners(self) -> tuple[Vec2, ...]:
+        """Ecken beider Radrechtecke (Draufsicht) im lokalen System; Räder bei y = ±b/2.
+
+        >>> from robiemu.model.profiles import ROBI_V4_1
+        >>> corners = ROBI_V4_1.wheel_corners()
+        >>> len(corners), round(max(c.y for c in corners), 4), round(max(c.x for c in corners), 4)
+        (8, 0.083, 0.0325)
+        """
+        half_length, half_width = self.wheel_diameter / 2, self.wheel_width / 2
+        return tuple(
+            Vec2(x, side * self.wheel_base / 2 + dy)
+            for side in (1, -1)
+            for x in (-half_length, half_length)
+            for dy in (-half_width, half_width)
+        )
 
     @property
     def max_angular_speed(self) -> float:

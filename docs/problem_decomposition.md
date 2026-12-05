@@ -86,9 +86,14 @@ RobiEmu
 │   │   ├── ƒ wheel_rotation(v, wheel_diameter, dt) → rad, encoder_count(angle, ticks), encoder_counts(state, profile)
 │   │   └── ƒ step(state, profile, dt) → RobotState (ohne Kollision; dt ≥ 0, endlich)
 │   │
-│   ├── 1.5 Kollision (collision)                                → ENV-07  ⚑ OQ-09
-│   │   ├── ƒ robot_collides(pose, radius, scene) → bool
-│   │   └── ƒ resolve_motion(old_pose, new_pose, …) → zulässige Pose (blockieren)
+│   ├── 1.5 Kollision (collision) ✅ M4                            → ENV-07, ENV-10, ENV-11, ENC-03, ADR-11
+│   │   ├── Profil: collision_center, collision_radius, wheel_width, wheel_corners() (F-23)
+│   │   ├── ƒ geometry: signed_distance(shape, point), max_distance(center, points)
+│   │   ├── ƒ collision_center(pose, profile), penetration(shape, center, radius)
+│   │   ├── ƒ overlap_limits / is_admissible – Limit max(EPS, Startüberlappung) → Herauslösen
+│   │   ├── ƒ center_path_speed, sample_count, bisection_steps – Bahnprüfung gegen Tunneling
+│   │   ├── ƒ allowed_duration(state, profile, shapes, dt) → zulässige Zeit (Sampling + Bisektion)
+│   │   └── ƒ move / move_in_scene / overlaps – step(state, zulässige Zeit): Sollwerte bleiben, Encoder nur ausgeführt
 │   │
 │   ├── 1.6 Sensoren (sensors)                                   → SEN-01..10
 │   │   ├── 1.6.1 Distanzsensor
