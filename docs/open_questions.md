@@ -141,6 +141,8 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Status: **teilweise geklärt (Prompt 006)**. Semantik festgelegt (W-02).
   Einheit, Messbereich, Maximalwert und Strahlmodell sind offen und als
   physikalische Parameter PAR-01…03 ausgewiesen (Validierung über OQ-16).
+  Stand M5 (Prompt 019): vorläufig mm, 0–1000, ohne Treffer 1000, idealer Strahl;
+  im Hindernis 0 (SEN-11). Kalibrierung offen (OQ-16).
 - **OQ-05 – Bodensensoren:** Wertebereich und Werte für Weiss, Schwarz und
   die **grünen Bodenmarkierungen** (AUF Anf. 1)? Gilt Grün als „dunkel“?
   Messfläche (Punkt oder Fläche)?
@@ -148,6 +150,8 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Schwelle 400). Messung als Punkt.
   Status: **teilweise geklärt (Prompt 006)**. Semantik inkl. Grün = dunkel
   festgelegt (W-03). Konkrete Werte und Messfläche sind offen (PAR-04, PAR-05).
+  Stand M5 (Prompt 019): vorläufig weiss 100, schwarz 900, grün 700, Schwelle 400,
+  Punktmessung; Kennlinie mit Farbtonregel für Grün. Kalibrierung offen (OQ-16).
 
 ### Bewegung und Physik
 

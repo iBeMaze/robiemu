@@ -95,16 +95,17 @@ RobiEmu
 │   │   ├── ƒ allowed_duration(state, profile, shapes, dt) → zulässige Zeit (Sampling + Bisektion)
 │   │   └── ƒ move / move_in_scene / overlaps – step(state, zulässige Zeit): Sollwerte bleiben, Encoder nur ausgeführt
 │   │
-│   ├── 1.6 Sensoren (sensors)                                   → SEN-01..10
+│   ├── 1.6 Sensoren (sensors, characteristics) ✅ M5             → SEN-01..12
+│   │   ├── 1.6.0 Kennlinien (characteristics): DistanceCharacteristic(max_range, values_per_meter).value(d|None),
+│   │   │         FloorCharacteristic(white, black, green, threshold, overrides).value(color), is_dark;
+│   │   │         ƒ hex_to_rgb, luma, is_greenish                    PAR-01…05 (Annahmen)
 │   │   ├── 1.6.1 Distanzsensor
-│   │   │   ├── ƒ sensor_ray(pose, mount) → (origin, direction)
-│   │   │   ├── ƒ nearest_hit(origin, direction, scene, max_range) → Distanz | None
-│   │   │   └── ƒ distance_to_value(distance, characteristic) → int   ⚑ W-02, OQ-04
+│   │   │   ├── ƒ sensor_point(pose, mount), sensor_ray(pose, mount) → (origin, direction)
+│   │   │   ├── ƒ nearest_hit(origin, direction, shapes, max_range) → Distanz | None (im Hindernis: 0, SEN-11)
+│   │   │   └── ƒ distance_value(pose, mount, shapes, characteristic) → int
 │   │   ├── 1.6.2 Bodensensor
-│   │   │   ├── ƒ sensor_point(pose, mount) → Punkt
-│   │   │   ├── ƒ color_to_brightness(color) → 0..1
-│   │   │   └── ƒ brightness_to_value(brightness, characteristic) → int ⚑ W-03, OQ-05
-│   │   └── ƒ read_all_sensors(state, profile, scene) → list[int]  (Reihenfolge = Index)
+│   │   │   └── ƒ floor_value(scene, point, characteristic) → int  (floor_color_at, Punktmessung)
+│   │   └── ƒ read_all_sensors(state, profile, scene) → list[int]  (sortiert nach Index, SEN-12)
 │   │
 │   └── 1.7 Simulation (simulation) – Fassade, einziger Einstieg für Controller
 │       ├── ƒ step(dt): Kinematik → Kollision → Encoder

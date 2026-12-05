@@ -15,7 +15,7 @@
 | ADR-06 | Gemeinsame Befehlsschicht für beide Controller | vorgeschlagen |
 | ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen; ergänzt um Zustellung pro Client (F-03) |
 | ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
-| ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005) |
+| ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005); Sensorkennlinien umgesetzt in M5 (Prompt 019) |
 | ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
 | ADR-11 | Kollision mit Kreis als Robi-Footprint | **festgelegt** (Verhalten Prompt 013, Details Prompt 015, Kreis um Gehäusemitte Prompt 016); umgesetzt in M4 |
 | ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
@@ -168,6 +168,17 @@
   Abmessungen und Geschwindigkeiten (MOT-12). Werte, die nur auf Annahmen
   beruhen, werden im Profil als solche dokumentiert (Kommentar mit Begründung
   und Verweis auf PAR-xx).
+  Ergänzung (M5, Prompt 019/020): Die **Sensorkennlinien** sind Profilfelder
+  `distance_characteristic` (`DistanceCharacteristic`) und
+  `floor_characteristic` (`FloorCharacteristic`, Modul `characteristics.py`).
+  V4.1-Werte als **vorläufige Annahmen** (PAR-01…05, Validierung OQ-16):
+  - Distanz in mm, Messbereich 0–1000, ohne Treffer 1000, idealer Strahl
+  - Boden: weiss 100, schwarz 900, grün 700, Schwelle 400, Punktmessung
+  - weitere Farben über die Farbtonregel (Grün → 700) bzw. Luma
+
+  Die Kennlinien validieren die festgelegte Semantik (SEN-06…08: weiss <
+  Schwelle ≤ schwarz, grün ≥ Schwelle). Eine Konfiguration kann sie also nicht
+  verletzen.
 - **Begründung:** Das Design hängt so nicht von den offenen Antworten ab.
   Eine spätere Klärung ändert nur Daten, nicht die Architektur.
 - **Konsequenzen:** Auch die Anzahl der Werte in `getDistSensorValues` ergibt

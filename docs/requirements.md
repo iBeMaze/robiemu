@@ -12,6 +12,9 @@
 > ENV-10, ENV-11, ENC-03.
 > Prompt 016: ADR-11 angepasst (Kollisionskreis um die Gehäusemitte, im Profil
 > definiert, umschliesst Kontur und Räder); M4 umgesetzt.
+> Prompt 019: M5 (Sensoren) mit vorläufigen Kennlinienwerten (PAR-01…05),
+> neu SEN-11, SEN-12.
+> Prompt 020: ENV-12 (Randwände nach manueller Überlappung, für M11, aus F-25).
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -104,6 +107,8 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | SEN-08 | E | Grüne Bodenmarkierungen werden von den Bodensensoren als **dunkel** erkannt (Wert ≥ 400). | AUF Anf. 1, Entscheid Prompt 006 (W-03) | PAR-04 |
 | SEN-09 | E | Die Sensorwerte werden angezeigt. | AUF Anf. 3 | UI-03 |
 | SEN-10 | A | Sensorwerte werden aus dem aktuellen Simulationszustand berechnet (Position, Orientierung, Umgebung). | GEN-02 | |
+| SEN-11 | E | Liegt der Ursprung eines Distanzsensors **in oder auf** einem Hindernis, liefert er den **minimalen** Distanzwert (Distanz 0), nicht die Distanz zum Austrittspunkt. Bodenmarkierungen und der Robi selbst sind keine Hindernisse für die Distanzmessung; aktivierte Randwände schon. | Entscheid Prompt 019 | PAR-01 |
+| SEN-12 | E | `read_all_sensors()` liefert für V4.1 genau **zehn Ganzzahlen** in der Reihenfolge der Sensorindizes 0–9, unabhängig von der Reihenfolge der Montagepunkte im Profil. | Entscheid Prompt 019, COM-06 | – |
 
 ### 3.4 LEDs (LED)
 
@@ -164,6 +169,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ENV-07 | E | Der Robi kann nicht durch Hindernisse und Wände hindurchfahren. Für die Kollision wird er als **Kreis** angenähert. **Mittelpunkt und Radius sind im `RobotProfile` definiert**: der Mittelpunkt liegt in der **Gehäusemitte** (V4.1: 0.04 m vor der Achse), der Radius umschliesst die **vollständige Kontur und beide Räder** (ADR-11, F-23). Der Ursprung der Kinematik bleibt die Achsmitte; der versetzte Mittelpunkt wird auch bei **Drehungen an Ort** berücksichtigt. Bei einer Kollision wird die Bewegung am Kontaktpunkt **blockiert**, die **Motor-Sollwerte bleiben erhalten**. Rückwärtsfahren und Drehen an Ort bleiben möglich, solange sie den Kreis nicht in ein Hindernis führen. Reine Berührung ist keine Kollision; Bodenmarkierungen verursachen keine Kollision. | Entscheide Prompt 013/015/016 (OQ-09) | ADR-11 |
 | ENV-10 | E | Dünne Hindernisse dürfen innerhalb eines Simulationsschritts **nicht übersprungen** werden (kein „Tunneln“), unabhängig von Geschwindigkeit und Zeitschritt. | Entscheid Prompt 015 | ADR-11 |
 | ENV-11 | E | Entsteht durch manuelle Szenenbearbeitung (Verschieben/Drehen von Robi oder Hindernis) eine Überlappung, muss sich der Robi **wieder aus der Kollision herausbewegen** können: Bewegungen, die die Überlappung nicht vergrössern, werden ausgeführt. | Entscheid Prompt 015 | ADR-11, ENV-06 |
+| ENV-12 | E | Bei **aktivierten Randwänden** darf der Robi nach einer **manuell verursachten Überlappung** das Spielfeld **nicht durch die Randwand verlassen**. Umsetzung in **M11** (manuelle Szenenbearbeitung); der Kollisionsalgorithmus bleibt vorerst unverändert (Prompt 020). | Entscheid Prompt 020 (F-25) | ENV-11, ADR-11, `collision_model.md` §2.6 |
 | ENV-08 | A | Die Simulation läuft in Echtzeit (1 s simuliert = 1 s Wanduhr), weil die Programme Wanduhr-Timer verwenden. | SU, RP/NBA `time.time_ns()` | NFR-03 |
 | ENV-09 | O | Szenen speichern und laden. | RobiSim3D (DOC4 §2.2.2) | OQ-19 |
 
@@ -231,11 +237,11 @@ als **unvalidiert** gekennzeichnet sind.
 
 | ID | Parameter | Festgelegter Rahmen | Status | Bezug |
 |----|-----------|---------------------|--------|-------|
-| PAR-01 | Einheit der Distanzwerte (Vorschlag: mm) | Ganzzahl, monoton steigend mit der Distanz (SEN-06) | offen, zu validieren | OQ-04, OQ-16 |
-| PAR-02 | Messbereich (min./max. Distanz) und Wert „kein Objekt in Reichweite“ | konfigurierbar (SEN-06) | offen, zu validieren | OQ-04, OQ-16 |
-| PAR-03 | Strahlmodell (Strahl oder Kegel), Rauschen | – | offen (Vorschlag: idealer Strahl, kein Rauschen) | OQ-04 |
-| PAR-04 | Konkrete Bodenwerte für Weiss, Schwarz, Grün; Kennlinie Helligkeit → Wert | hell < 400, dunkel und grün ≥ 400 (SEN-07, SEN-08) | offen, zu validieren | OQ-05, OQ-16 |
-| PAR-05 | Messfläche und Position der Bodensensoren | Positionen gemäss DOC4 S. 5 (vorne links/rechts) | offen (Vorschlag: Punktmessung) | OQ-05, OQ-06 |
+| PAR-01 | Einheit der Distanzwerte | Ganzzahl, monoton steigend mit der Distanz (SEN-06) | **Annahme (M5):** mm (`values_per_meter = 1000`) | OQ-04, OQ-16 |
+| PAR-02 | Messbereich und Wert „kein Objekt in Reichweite“ | konfigurierbar (SEN-06) | **Annahme (M5):** 0–1000 mm (`max_range = 1.0 m`), ohne Treffer **1000** | OQ-04, OQ-16 |
+| PAR-03 | Strahlmodell, Rauschen | – | **Annahme (M5):** ideales Strahlmodell (ein Strahl), kein Rauschen | OQ-04 |
+| PAR-04 | Bodenwerte und Kennlinie | hell < 400, dunkel und grün ≥ 400 (SEN-07, SEN-08); die Validierung der Kennlinie erzwingt das | **Annahme (M5):** weiss 100, schwarz 900, grün 700, Schwelle 400. Weitere Farben: (1) optionale Tabelle, (2) grüner Farbton (G > R, G > B) → 700, (3) sonst linear über die Luma (BT.601) zwischen schwarz und weiss | OQ-05, OQ-16 |
+| PAR-05 | Messfläche und Position der Bodensensoren | Positionen gemäss DOC4 S. 5 (vorne links/rechts) | **Annahme (M5):** Punktmessung am Montagepunkt | OQ-05, OQ-06 |
 | PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Radbreite, Sensorpositionen | Form Robi V4.1 (W-07); konfigurierbar (MOT-12) | **Annahme (M3/M4, `profiles.py`):** Radabstand 0.14 m, Raddurchmesser 0.065 m, **Radbreite 0.026 m** (M4), Gehäuse 0.16 m × 0.12 m mit Achse 0.04 m vor dem Heck, Sensorpositionen proportional zu DOC4 S. 5. Daraus abgeleitet: Kollisionskreis um die Gehäusemitte mit r ≈ 0.110 m. Begründung im Modul-Docstring. Zu validieren. | OQ-06, OQ-16 |
 | PAR-07 | Drehrate und Geschwindigkeit bei `speed = 100` | plausibel zu den Zeitangaben der Programme (MOT-11) | **Annahme, vorläufig kalibriert:** ω_max ≈ 1.396 rad/s (Annahme: 90° bei NBA `einparken`). Plausibilität: RP `einparken` (`turn(100)` 1200 ms ≈ 90°) ergibt 1.309 rad/s (−6 %), NBA `achtFahren` (L100/R30, 15.1 s je Vollkreis) ergibt 1.189 rad/s (−15 %). **M3:** v_max = ω_max·b/2 ≈ 0.0977 m/s mit b = 0.14 m (PAR-06). Zu validieren. | OQ-06, OQ-16 |
 | PAR-08 | ~~Beschleunigung bzw. Rampen~~ | – | **entfällt**: festgelegt als sofortige Übernahme (MOT-08, Prompt 013) | OQ-07 |
@@ -251,7 +257,7 @@ als **unvalidiert** gekennzeichnet sind.
 | Sollwerte sofort, keine Rampe, Begrenzung auf [-100, 100] (MOT-06, MOT-08) | – |
 | Kollision: Kreis um die Gehäusemitte (im Profil), umschliesst Kontur und Räder; Bewegung blockieren, Sollwerte bleiben, Rückwärts/Drehen möglich, kein Tunneln, Herauslösen, Encoder nur bei Bewegung (ENV-07, ENV-10, ENV-11, ENC-03, ADR-11 festgelegt) | Kollisionsradius hängt von angenommener Kontur und Radgrösse ab (PAR-06) |
 | Encoder simulieren, 528 Schritte/Umdrehung, Vorzeichen = Radbewegung (ENC-01) | – (Auflösung aus DOC4) |
-| Sensorsemantik (SEN-06…08) | Sensor-Zahlenwerte und Kennlinien (PAR-01…05) |
+| Sensorsemantik (SEN-06…08), minimaler Wert im Hindernis (SEN-11), Reihenfolge nach Index (SEN-12), Grün immer dunkel (Farbtonregel) | Sensor-Zahlenwerte und Kennlinien (PAR-01…05: mm, 0–1000, weiss 100/schwarz 900/grün 700, Punktmessung) |
 
 ## 8. Annahmen (zu bestätigen)
 

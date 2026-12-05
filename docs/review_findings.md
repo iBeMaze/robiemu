@@ -479,3 +479,15 @@ Median 178.2 µs, blockiert Median 2276.8 µs. Optimierungskandidaten K-1
 (Kontaktgenauigkeit reduzieren) bis K-4, alle Messwerte mit Testbedingungen
 und die Herleitung der Eindringtiefen-Schranke stehen in
 [`collision_model.md`](collision_model.md). F-20 bleibt offen für M10.
+
+---
+
+## Sechstes Review (M4, Commit `07eaaff`, Prompt 019)
+
+M4 wurde unabhängig geprüft und freigegeben.
+
+| ID | Finding | Prüfung (Prompt 019) | Bewertung | Korrektur / Vorgehen | Status |
+|----|---------|----------------------|-----------|----------------------|--------|
+| F-24 | Der feste Prüfabstand von 2 mm verhindert Tunneling nicht bei beliebig kleinen Robi-Radien | Mini-Profil mit r = 0.283 mm, 1-µm-Wand 1 mm vor dem Mittelpunkt, 4 mm Bahn: Endposition x = 4.000 mm, **getunnelt**. Ursache: Kein Durchqueren ist nur garantiert, wenn δ/2 < r. | **zutreffend** | `sample_spacing(r) = min(MAX_SAMPLE_SPACING, r/2)`. Damit gilt δ/2 ≤ r/4 (Marge: Tiefe am Prüfpunkt ≥ 3r/4). Für V4.1 unverändert 2 mm. Regressionstest `test_small_radius_does_not_tunnel_through_thin_wall`; Gegenprobe gegen `07eaaff`: `1 failed`. | **behoben** (M5, Prompt 019) |
+| F-25 | Bei bestehenden Überlappungen gilt die Starttiefe als Limit; Einschränkungen dokumentieren | Empirisch belegt: Gleiten bei konstanter Tiefe (0.489 m in 5 s bei 30 mm Tiefe), Durchfahren einer Wand, wenn der Mittelpunkt jenseits der Wandmitte liegt (Randwand: Verlassen des Spielfelds), Blockade Richtung Wandmitte | **zutreffend** | Einschränkungen in `collision_model.md` §2.6 dokumentiert. **Keine** Änderung des Algorithmus (Vorgabe). Mögliche spätere Massnahme im UI (M11): Überlappungen beim Platzieren verhindern. | **dokumentiert**; ergänzt um Anforderung **ENV-12** für **M11** (Prompt 020): Bei aktivierten Randwänden darf der Robi nach manueller Überlappung das Spielfeld nicht durch die Randwand verlassen |
+| F-26 | Gültigkeitsgrenzen der unentdeckten Eindringtiefe präzisieren (Überlappungen, EPS) | Schranken mit Limit L = max(EPS, p₀) neu hergeleitet: (a) immer `L + δ/2` (Lipschitz), (b) Gerade `L + r_L − √(r_L² − δ²/4)` mit r_L = r − L, gültig für r_L > δ/2 und Mittelpunkt ausserhalb, (c) Bogen + δ²/(8ρ_min). V4.1-Tabelle: 4.537 µm (p₀ = 0) bis 532 µm (p₀ = 109 mm); ab r − p₀ ≤ 1 mm nur 1 mm. | **zutreffend** | `collision_model.md` §2.5 ergänzt; EPS verschiebt die Schranken ohne Überlappung nur um 1 nm. | **behoben** (Dokumentation, Prompt 019) |

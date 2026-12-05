@@ -13,6 +13,8 @@ Konventionen:
   die Umrechnung in Schritte erfolgt in :mod:`robiemu.model.kinematics`.
 * Kollision (ADR-11, M4): Kreis mit ``collision_center`` (lokal, z. B. Gehäusemitte)
   und ``collision_radius``; er muss Kontur **und** Räder umschliessen (F-23).
+* Sensorkennlinien (M5): ``distance_characteristic`` und ``floor_characteristic``
+  (siehe :mod:`robiemu.model.characteristics`).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from robiemu.model.characteristics import DistanceCharacteristic, FloorCharacteristic
 from robiemu.model.geometry import EPS, Polygon, Pose, Vec2, contains, max_distance
 
 MAX_COMMAND = 100
@@ -108,6 +111,8 @@ class RobotProfile:
     wheel_width: float
     collision_center: Vec2
     collision_radius: float
+    distance_characteristic: DistanceCharacteristic
+    floor_characteristic: FloorCharacteristic
 
     def __post_init__(self) -> None:
         """Validiert alle Parameter (endlich, positiv, Sensorindizes 0..n-1, Kontur, Kollisionskreis).
@@ -145,6 +150,10 @@ class RobotProfile:
             raise ValueError(f"Sensorindizes müssen 0..n-1 lückenlos sein: {indices}")
         if not contains(Polygon(self.outline), Vec2(0.0, 0.0)):
             raise ValueError("Kontur muss den Achsmittelpunkt (Ursprung) enthalten")
+        if not isinstance(self.distance_characteristic, DistanceCharacteristic):
+            raise ValueError("distance_characteristic muss eine DistanceCharacteristic sein")
+        if not isinstance(self.floor_characteristic, FloorCharacteristic):
+            raise ValueError("floor_characteristic muss eine FloorCharacteristic sein")
         if not self.collision_center.is_finite():
             raise ValueError(f"collision_center muss endlich sein: {self.collision_center}")
         needed = max_distance(self.collision_center, self.outline + self.wheel_corners())

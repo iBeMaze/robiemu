@@ -19,6 +19,11 @@ Kontur, Sensoren   siehe unten                **Annahme** (PAR-06)
 Radbreite          0.026 m                    **Annahme** (PAR-06)
 Kollisionskreis    Gehäusemitte, r ≈ 0.110 m  **abgeleitet** (ADR-11, F-23): umschliesst
                                               Kontur und Räder
+Distanzwerte       mm, 0–1000, ohne Treffer   **Annahme** (PAR-01, PAR-02); Semantik
+                   1000; idealer Strahl       SEN-06 (klein = nah), PAR-03
+Bodenwerte         weiss 100, schwarz 900,    **Annahme** (PAR-04); Semantik SEN-07/08
+                   grün 700, Schwelle 400     (< 400 hell, grün dunkel); Punktmessung
+                                              (PAR-05)
 =================  =========================  ==========================================
 
 Begründung der Annahmen (alle noch zu validieren, OQ-16):
@@ -40,6 +45,12 @@ Begründung der Annahmen (alle noch zu validieren, OQ-16):
   (Mitte des Konturrechtecks, 0.04 m vor der Achse). Der Radius ist der
   grösste Abstand zu einer Kontur- oder Radecke und wird berechnet, nicht
   geschätzt.
+* **Distanzkennlinie:** Werte in mm (DOC4: „auf ein paar Millimeter genau“),
+  Messbereich 0–1000 mm, ohne Treffer 1000. Die Schwellen der Programme (100,
+  400, 450/500) liegen damit im Messbereich (Prompt 019).
+* **Bodenkennlinie:** weiss 100, schwarz 900, grün 700 und Schwelle 400
+  (Semantik aus NBA, W-03). Grün liegt deutlich über der Schwelle; weitere
+  Farben über Farbtonregel und Luma (``characteristics.py``).
 * **Sensorpositionen:** Proportional zur Zeichnung DOC4 S. 5 auf die
   angenommene Kontur übertragen (vorne 2/3, diagonal 4/5, seitlich 6/7,
   hinten 8/9, Boden 0/1 vorne innen). Blickrichtungen gemäss Pfeilen.
@@ -50,6 +61,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from robiemu.model.characteristics import DistanceCharacteristic, FloorCharacteristic
 from robiemu.model.geometry import Vec2, max_distance
 from robiemu.model.robot import RobotProfile, SensorKind, SensorMount
 
@@ -62,6 +74,8 @@ V41_REAR = -0.04               # m, Heck relativ zur Achse (Annahme PAR-06)
 V41_FRONT = 0.12               # m, Front relativ zur Achse (Annahme PAR-06)
 V41_HALF_WIDTH = 0.06          # m, halbe Gehäusebreite (Annahme PAR-06)
 V41_WHEEL_WIDTH = 0.026        # m, Radbreite (Annahme PAR-06)
+V41_DISTANCE = DistanceCharacteristic(max_range=1.0, values_per_meter=1000.0)   # mm, 0–1000 (PAR-01/02)
+V41_FLOOR = FloorCharacteristic(white_value=100, black_value=900, green_value=700, dark_threshold=400)  # PAR-04
 
 
 def max_wheel_speed_for(max_angular_speed: float, wheel_base: float) -> float:
@@ -132,6 +146,8 @@ def _v41_profile() -> RobotProfile:
         wheel_width=V41_WHEEL_WIDTH,
         collision_center=outline_center(outline),
         collision_radius=1.0,  # vorläufig gross genug; wird unten exakt berechnet
+        distance_characteristic=V41_DISTANCE,
+        floor_characteristic=V41_FLOOR,
     )
     radius = max_distance(base.collision_center, base.outline + base.wheel_corners())
     return replace(base, collision_radius=radius)

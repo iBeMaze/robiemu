@@ -76,7 +76,8 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 | `profiles` | Vordefinierte Profile als Daten, z. B. `ROBI_V4_1` (10 Sensoren) ⚑ W-01 | `robot` |
 | `kinematics` | Differentialantrieb: Pose nach `dt`, Encoder-Ticks | `geometry` |
 | `collision` | Kollisionstest Robi ↔ Hindernisse/Wände, Bewegung blockieren | `geometry`, `environment` |
-| `sensors` | Distanz-Raycast, Bodenfarbe, Kennlinien → Ganzzahlwerte | `geometry`, `environment`, `robot` |
+| `characteristics` | Sensorkennlinien als Daten mit reinen Abbildungen: `DistanceCharacteristic` (Distanz → Ganzzahl), `FloorCharacteristic` (Farbe → Ganzzahl, Farbtonregel für Grün, Luma) | `environment` (Farbformat) |
+| `sensors` | Distanz-Raycast (`nearest_hit`), Bodenfarbe (`floor_value`), `read_all_sensors` (sortiert nach Index) | `geometry`, `environment`, `robot`, `characteristics` |
 | `simulation` | **Fassade**: hält Szene und Roboterzustand, `step(dt)`, Befehle, `sensor_values()`, `snapshot()`, Szenen-Bearbeitung, Status (verbunden, pausiert) | alle obigen |
 
 ### 2.2 Controller – `robiemu.controller`
@@ -487,8 +488,8 @@ robiemu/
 | Offene Frage | Ort im Design | Vorläufiger Default (Vorschlag, nicht festgelegt) |
 |--------------|---------------|---------------------------------------------------|
 | ~~W-01~~, W-07, OQ-06 Robotermodell | `model/profiles.py` (`RobotProfile`) | **Robi V4.1, 10 Sensoren (festgelegt, Prompt 005)**; Abmessungen offen |
-| ~~W-02~~, OQ-04 Distanzkennlinie | `RobotProfile.distance_characteristic` | Semantik festgelegt (klein = nah, SEN-06); Werte konfigurierbar (PAR-01…03) |
-| ~~W-03~~, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` | Semantik festgelegt (< 400 hell, ≥ 400 dunkel, Grün dunkel, SEN-07/08); Werte konfigurierbar (PAR-04/05) |
+| ~~W-02~~, OQ-04 Distanzkennlinie | `RobotProfile.distance_characteristic` (`characteristics.py`) | Semantik festgelegt (SEN-06); **M5:** mm, 0–1000, ohne Treffer 1000 (Annahmen PAR-01…03) |
+| ~~W-03~~, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` (`characteristics.py`) | Semantik festgelegt (SEN-07/08); **M5:** weiss 100, schwarz 900, grün 700, Schwelle 400, Farbtonregel (Annahmen PAR-04/05) |
 | W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` (vorläufig festgelegt, Prompt 013; Validierung PAR-09) |
 | ~~OQ-07~~ Begrenzung, Dynamik | `robot.clamp_speed` | **festgelegt (Prompt 013):** begrenzen, Sollwerte sofort, keine Rampe |
 | OQ-08 Port | `config.tcp_port` | 3000 |

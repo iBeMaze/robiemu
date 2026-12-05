@@ -243,3 +243,25 @@ def test_zero_and_negative_dt() -> None:
     assert allowed_duration(state, P, WALL, 0.0) == 0.0
     with pytest.raises(ValueError, match="Zeitschritt"):
         move(state, P, WALL, -0.1)
+
+
+# --------------------------------------------------------------------------- Regression F-24
+
+
+def _tiny_profile():
+    """Mini-Robi mit Kollisionsradius < 1 mm (unter dem festen Prüfabstand von 2 mm)."""
+    outline = (Vec2(-0.0002, -0.0002), Vec2(0.0002, -0.0002), Vec2(0.0002, 0.0002), Vec2(-0.0002, 0.0002))
+    base = replace(P, outline=outline, wheel_base=0.0003, wheel_diameter=0.0001, wheel_width=0.00005,
+                   max_wheel_speed=0.1, sensors=(), collision_center=Vec2(0.0, 0.0), collision_radius=1.0)
+    return replace(base, collision_radius=max_distance(Vec2(0.0, 0.0), base.outline + base.wheel_corners()))
+
+
+def test_small_radius_does_not_tunnel_through_thin_wall() -> None:
+    """F-24: Mit festem 2-mm-Abstand sprang ein Robi mit r ≈ 0.28 mm durch eine 1-µm-Wand."""
+    tiny = _tiny_profile()
+    assert tiny.collision_radius < MAX_SAMPLE_SPACING / 2
+    wall = (rectangle(0.001, -1.0, 1e-6, 2.0),)               # 1 mm vor dem Mittelpunkt
+    moved = move(drive(RobotState(Pose(0.0, 0.0, 0.0)), 100), tiny, wall, 0.004 / 0.1)
+    assert moved.pose.x == pytest.approx(0.001 - tiny.collision_radius, abs=1e-9)
+    assert not overlaps(moved, tiny, wall)
+

@@ -2872,6 +2872,11 @@ Umgebung: Linux x86_64, 16 Kerne, `.venv` Python 3.12.16, pytest 9.2.0.
 
 - `pytest` → `408 passed, 1 warning`; `pytest .` → `408 passed, 1 warning`.
 - `--verify` → `OK`.
+- **Nachtrag nach Commit und Push:** Commit `07eaaff` („feat: implement M4
+  collision detection and motion resolution“, 17 Dateien, +1391/−45). Vor dem
+  Push: `origin/main` = `4212eed`, ahead/behind `0 1`. Push:
+  `4212eed..07eaaff  main -> main`; danach `origin/main` = `HEAD` = `07eaaff`.
+  Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - Ergebnisse der Rechnungen und Messungen: siehe oben (echte Ausgaben).
 
 ### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
@@ -2895,6 +2900,370 @@ Umgebung: Linux x86_64, 16 Kerne, `.venv` Python 3.12.16, pytest 9.2.0.
 - Eine Schranke ist erst belastbar, wenn ein konstruierter Worst Case sie
   erreicht (scharf) und nicht überschreitet.
 - Zahlen in neu geschriebener Dokumentation genauso nachrechnen wie Code.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 019 – Review-Findings F-24–F-26, M5 Sensoren und Kennlinien
+
+<!-- prompt-meta: {"number": 19, "sha256": "8988ea6d07689762739bebcd49a102a820a09f83a9c11cc1cf592b5969570084", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:39:21+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:39:21 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M4 wurde unabhängig anhand des GitHub-Commits 07eaaff überprüft und wird freigegeben.
+
+Dokumentiere folgende zusätzliche Review-Findings:
+
+- F-24: Der feste Prüfabstand von 2 mm ist für das V4.1-Profil geeignet, verhindert aber nicht zwingend Tunneling bei beliebig kleinen Roboterradien. Begrenze den Prüfabstand zusätzlich abhängig vom Kollisionsradius und ergänze einen Regressionstest.
+- F-25: Bei bestehenden Überlappungen gilt die Eindringtiefe am Anfang des Simulationsschritts als Limit. Dokumentiere die daraus resultierenden Einschränkungen. Keine grundlegende Änderung des Kollisionsalgorithmus.
+- F-26: Präzisiere die Gültigkeitsgrenzen der maximalen unentdeckten Eindringtiefe in collision_model.md, insbesondere bei bereits bestehenden Überlappungen und unter Berücksichtigung von EPS.
+
+Beginne anschliessend mit M5 gemäss implementation_plan.md und problem_decomposition.md.
+
+**Implementiere model/sensors.py:**
+
+Distanzsensoren:
+- Transformation der Sensorposition und Blickrichtung in Weltkoordinaten.
+- Ermittlung des nächsten Hindernisses mittels Raycasting.
+- Berücksichtigung von Kreisen, Polygonen und aktivierten Randwänden.
+- Bodenmarkierungen und der Robi selbst sind keine Hindernisse für die Distanzmessung.
+- Befindet sich der Sensorursprung innerhalb eines Hindernisses, wird der minimale Distanzwert geliefert, nicht die Distanz zum Austrittspunkt.
+- Begrenzung auf den konfigurierten Messbereich.
+- Umrechnung der Distanz in einen ganzzahligen Sensorwert.
+
+Bodensensoren:
+- Transformation der Sensorposition in Weltkoordinaten.
+- Ermittlung der Bodenfarbe mittels floor_color_at().
+- Umrechnung der Bodenfarbe in einen Sensorwert.
+- Berücksichtigung überlagerter Bodenmarkierungen.
+
+Sensorprofil:
+- Ideales Strahlmodell ohne Rauschen.
+- Distanzwerte vorläufig in mm.
+- Messbereich vorläufig 0 bis 1000 mm.
+- Ohne Hindernis in Reichweite wird 1000 zurückgegeben.
+- Bodensensoren verwenden eine Punktmessung.
+- Weiss: vorläufig 100.
+- Schwarz: vorläufig 900.
+- Grün: vorläufig 700.
+- Werte unter 400 entsprechen hellem Untergrund, Werte ab 400 dunklem Untergrund.
+- Grüne Bodenmarkierungen müssen zuverlässig als dunkel erkannt werden. Eine allgemeine Helligkeitsberechnung allein darf diese Anforderung nicht verletzen.
+- Definiere eine einfache, nachvollziehbare Kennlinie für weitere Farben.
+- Sensorparameter und Kennlinien bleiben im RobotProfile konfigurierbar.
+
+Alle konkreten Zahlenwerte sind vorläufige Annahmen und müssen entsprechend dokumentiert werden. OQ-16 bleibt für die spätere Kalibrierung offen.
+
+Die Funktion read_all_sensors() liefert genau zehn ganzzahlige Sensorwerte in der Reihenfolge der Sensorindizes 0 bis 9, unabhängig von der Reihenfolge der Montagepunkte im Profil.
+
+**Tests:**
+- Kein Hindernis in Reichweite.
+- Hindernis in bekannter Distanz.
+- Mehrere Hindernisse, das nächste wird erkannt.
+- Hindernis hinter dem Sensor.
+- Hindernis ausserhalb des Messbereichs.
+- Sensor direkt am oder innerhalb eines Hindernisses.
+- Gedrehte Roboterpose.
+- Unterschiedliche Sensorblickrichtungen.
+- Randwände aktiviert und deaktiviert.
+- Weisser, schwarzer und grüner Untergrund.
+- Überlagerte Bodenmarkierungen.
+- Bodenmarkierungen beeinflussen keine Distanzsensoren.
+- Korrekte Zuordnung aller zehn Sensorwerte.
+- Konfigurierbare Sensorkennlinien.
+- Wiederholte Berechnung bei identischem Zustand ergibt identische Ergebnisse.
+
+Verwende die bestehenden Funktionen aus geometry.py und environment.py. Vermeide doppelte Geometrieberechnungen.
+
+Stelle vor der Implementierung die Teilprobleme, Datenstrukturen und Funktionssignaturen kurz vor. Implementiere anschliessend bottom-up gemäss CLAUDE.md.
+
+Führe sämtliche Tests und die Integritätsprüfung des Prompt-Tagebuchs aus. Dokumentiere die tatsächlichen Ergebnisse, Fehler und Erkenntnisse.
+
+Beginne noch nicht mit M6, erstelle keinen Commit und verändere den Webserver nicht.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M4 ist freigegeben (Commit `07eaaff`). Findings:
+   - **F-24:** Prüfabstand abhängig vom Radius begrenzen, mit
+     Regressionstest.
+   - **F-25:** Einschränkungen der Regel „Startüberlappung als Limit“
+     dokumentieren, ohne Algorithmusänderung.
+   - **F-26:** Gültigkeitsgrenzen der Eindringtiefe mit Überlappung und EPS
+     präzisieren.
+2. **M5:** `model/sensors.py` mit Distanzsensoren (Raycasting, Kreise,
+   Polygone, Randwände, keine Markierungen und nicht der Robi selbst,
+   Ursprung im Hindernis → minimaler Wert, Messbereich, Ganzzahl) und
+   Bodensensoren (`floor_color_at`, Kennlinie, Überlagerung).
+   - Vorläufiges Profil: mm, 0–1000, ohne Treffer 1000; Punktmessung; weiss
+     100, schwarz 900, grün 700, Schwelle 400; Grün zuverlässig dunkel;
+     einfache Kennlinie für weitere Farben; konfigurierbar
+   - `read_all_sensors()` liefert genau 10 Ganzzahlen nach Index
+   - 15 vorgegebene Testfälle
+3. Entwurf vorher vorstellen. Kein M6, kein Commit, Webserver unverändert.
+
+### Umsetzung durch die KI
+
+**F-24:**
+- Experiment: Ein Mini-Robi (r = 0.283 mm) tunnelte durch eine 1-µm-Wand
+  (Endposition 4.000 mm, Wand bei 1.000 mm).
+- Korrektur: `sample_spacing(r) = min(2 mm, r/2)`. Damit gilt δ/2 ≤ r/4, die
+  Eindringtiefe am Prüfpunkt beträgt mindestens 3r/4. V4.1 ist unverändert.
+- Regressionstest `test_small_radius_does_not_tunnel_through_thin_wall`.
+
+**F-25** empirisch belegt (keine Algorithmusänderung):
+- Gleiten bei konstanter Tiefe: 0.489 m in 5 s bei 30 mm Tiefe.
+- Durchfahren einer Wand, wenn der Mittelpunkt jenseits der Wandmitte liegt
+  (Mitte von y = −0.040 nach −0.529 m). Bei Randwänden kann der Robi so das
+  Spielfeld verlassen.
+- Richtung Wandmitte bleibt er blockiert.
+- Dokumentiert in `collision_model.md` §2.6.
+
+**F-26:** Schranken mit Limit L = max(EPS, p₀) neu hergeleitet:
+- (a) `L + δ/2` gilt immer (1-Lipschitz)
+- (b) Gerade: `L + r_L − √(r_L² − δ²/4)`
+- (c) Bogen: zusätzlich + δ²/(8ρ_min)
+
+V4.1-Tabelle von 4.537 µm (p₀ = 0) bis 532 µm (p₀ = 109 mm); ab r − p₀ ≤ 1 mm
+gilt nur noch 1 mm. Steht in `collision_model.md` §2.5. Ohne Überlappung
+verschiebt EPS die Schranken nur um 1 nm.
+
+**M5-Entwurf** (vor der Implementierung vorgestellt):
+- Neues Modul `characteristics.py` mit `DistanceCharacteristic` und
+  `FloorCharacteristic` (validiert: weiss < Schwelle ≤ schwarz, grün ≥
+  Schwelle).
+- Bodenkennlinie in drei Stufen: Tabelle, **Farbtonregel** (G > R und
+  G > B → grün), Luma BT.601. Vorher nachgerechnet: Allein über die Luma
+  ergäbe `#2ecc71` 441 (knapp dunkel) und `#90ee90` 275 (**hell**). Die
+  Farbtonregel ist also nötig, damit Grün zuverlässig dunkel ist.
+- `RobotProfile` mit `distance_characteristic` und `floor_characteristic`;
+  V4.1-Werte als dokumentierte Annahmen.
+- `sensors.py`: `sensor_point`, `sensor_ray`, `nearest_hit` (Ursprung in
+  oder auf einer Form → 0.0), `distance_value`, `floor_value`,
+  `_sensor_value`, `read_all_sensors` (Formen einmal pro Aufruf, sortiert
+  nach Index).
+
+**Plausibilität per Handrechnung:** Beispielszene, Startpose → `[100, 100,
+1000, 1000, 983, 983, 690, 690, 260, 260]`. Diagonale (1.5 − 0.805)/sin 45° =
+0.983 m, seitlich 0.69 m, hinten 0.26 m, vorne ausser Reichweite.
+
+**Tests:** `tests/unit/test_sensors.py` mit 44 Tests für alle 15 geforderten
+Fälle, dazu Validierung der Kennlinien, 500 Grüntöne, Monotonie der Grauwerte,
+300 Zufallswände gegen Handrechnung und Referenzwerte der Beispielszene.
+
+**Dokumente:**
+- `requirements.md`: SEN-11, SEN-12, PAR-01…05, §7.1
+- `open_questions.md`: OQ-04, OQ-05
+- `architecture.md`: Modultabelle, §6
+- `problem_decomposition.md` 1.6
+- `implementation_plan.md`: M5 ✅
+- `collision_model.md` und `review_findings.md`: F-24 bis F-26
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/characteristics.py`, `src/robiemu/model/sensors.py`,
+  `tests/unit/test_sensors.py`
+- Geändert: `src/robiemu/model/collision.py` (F-24),
+  `src/robiemu/model/robot.py`, `src/robiemu/model/profiles.py`,
+  `tests/unit/test_collision.py`
+- Dokumente: `docs/collision_model.md`, `docs/review_findings.md`,
+  `docs/requirements.md`, `docs/open_questions.md`, `docs/architecture.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver, Controller, View, Konfiguration.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- **F-24:** Kollisionstests `54 passed`. Gegenprobe gegen `07eaaff`:
+  `1 failed`.
+- Kennlinien-Doctests mit Architektur: `47 passed`. Nach der
+  Profilerweiterung `370 passed`, mit Sensoren `174 passed` (Model und
+  Architektur).
+- `test_sensors.py`, erster Lauf: `44 passed`.
+- **Mutationsprobe M5:**
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | S1 Austrittspunkt statt 0 | `2 failed` |
+  | S2 Messbereich-Filter entfernt | `1 failed` (siehe Fehlerabschnitt) |
+  | S3 Profilreihenfolge | `1 failed` |
+  | S4 Markierungen ignoriert | `8 failed` |
+  | S5 keine Farbtonregel | `7 failed` |
+  | **S6 Blickrichtung ohne Robi-Ausrichtung** | **`63 passed`**, **nicht erkannt** |
+  | S7 Markierungen als Hindernisse | `2 failed` |
+  | S8 Abschneiden statt Runden | `15 failed` |
+
+- Nach der Korrektur der Tests: `44 passed`; **S6 erneut: `12 failed`**.
+  Originale wiederhergestellt.
+- **Gesamtlauf:** `pytest` und `pytest .` je `477 passed, 1 warning`.
+- `--verify` → `OK`. Webserver unverändert. Das Model importiert nur die
+  Standardbibliothek und Model-Module.
+- **Abnahme M5** („Distanz- und Bodenwerte für Referenzkonstellationen
+  (Doctests). Die Anzahl der Werte entspricht dem Profil.“): erfüllt.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Zirkulärer Test (Testlücke):** `test_rotated_robot_pose` und
+  `test_each_sensor_looks_in_its_own_direction` platzierten das Hindernis mit
+  `sensor_ray()`, also der zu prüfenden Funktion. Die Mutation S6 (Blickrichtung
+  ohne Robi-Ausrichtung) blieb deshalb unerkannt. Korrektur: Die Blickrichtung
+  wird im Test unabhängig mit `cos`/`sin` hergeleitet (`_expected_ray`), bei
+  gedrehter Pose. Danach wird S6 von 12 Tests erkannt. Das Muster war seit M3
+  bekannt („Erwartung nie mit der Implementierungsformel herleiten“) und
+  wurde hier trotzdem verletzt.
+- **Falsche Vorhersage zu S2:** S2 hielt die KI für äquivalent, weil die
+  Kennlinie ohnehin auf 1000 begrenzt. Der Vertrag von `nearest_hit` (`None`
+  ausserhalb des Messbereichs) wurde aber verletzt, und ein Doctest erkannte
+  es. Auf Ebene der Sensorwerte ist die Mutation äquivalent, auf
+  Funktionsebene nicht.
+- **Falsche Ankerzeile im Dokumentskript:** Die Statuszeile in
+  `requirements.md` hatte einen anderen Wortlaut als angenommen. Weil das
+  Skript erst alle Ersetzungen prüft und dann schreibt, wurde **nichts**
+  geschrieben (per `git diff` bestätigt). Nach der Korrektur des Ankers lief
+  es durch.
+
+### Korrekturen und Erkenntnisse
+
+- Die Mutationsprobe hat einen zirkulären Test gefunden, den alle grünen Tests
+  verdeckt hatten. Ohne Mutationsprobe wäre ein falscher Blickwinkel
+  unbemerkt geblieben.
+- Atomare Dokumentänderungen (Lehre aus Prompt 013) haben sich bewährt:
+  Ein Ankerfehler führte nicht zu einem Teilzustand.
+- Eine reine Helligkeitskennlinie genügt der Anforderung „Grün = dunkel“
+  nicht. Eine einfache, nachvollziehbare Farbtonregel löst das, und die
+  Validierung der Kennlinie schützt die Semantik auch bei anderer
+  Konfiguration.
+- F-26: Die Schranke wächst mit der Startüberlappung stark (bis 0.5 mm). Sie
+  ist jetzt quantifiziert statt pauschal angegeben.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 020 – M5-Freigabe, ENV-12 aus F-25, Konsistenz Sensorparameter, Commit und Push
+
+<!-- prompt-meta: {"number": 20, "sha256": "57f39322b1a7779c86ceb6a86b76fc6551a25c31101519e5dbf6448d50e6d7d0", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:49:29+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:49:29 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M5 wird auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Die gewählten Sensorkennlinien und Sensorparameter werden als vorläufige Annahmen akzeptiert. Die Validierung am Originalsimulator bleibt offen.
+
+Ergänze F-25 um folgende Anforderung für M11: Bei aktivierten Randwänden darf der Robi nach einer manuell verursachten Überlappung das Spielfeld nicht durch die Randwand verlassen. Vorerst keine weitere Änderung des Kollisionsalgorithmus.
+
+Überprüfe vor dem Commit:
+
+- Alle 477 Tests bestehen mit pytest und pytest .
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- M5 ist im Implementierungsplan als abgeschlossen markiert.
+- F-24 und F-26 sind als bearbeitet dokumentiert.
+- F-25 bleibt mit seinen Einschränkungen dokumentiert.
+- Die Sensorparameter sind konsistent in Requirements, RobotProfile, ADRs und offenen Fragen dokumentiert.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M5 distance and floor sensor simulation
+
+Pushe auf origin/main.
+
+Beginne noch nicht mit M6. Zuerst erfolgt die unabhängige Codeprüfung von M5.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M5 vorläufig freigeben; Sensorkennlinien und -parameter als vorläufige
+   Annahmen akzeptiert, Validierung offen.
+2. F-25 um eine Anforderung für M11 ergänzen: Bei aktivierten Randwänden darf
+   der Robi nach manueller Überlappung das Spielfeld nicht durch die Randwand
+   verlassen. Keine Algorithmusänderung.
+3. Prüfpunkte:
+   - 477 Tests (`pytest` und `pytest .`), `--verify`
+   - Mutationen rückgängig
+   - M5 ✅; F-24/F-26 bearbeitet; F-25 dokumentiert
+   - Sensorparameter konsistent in Requirements, RobotProfile, ADRs und
+     offenen Fragen
+   - keine Referenz- oder temporären Dateien
+4. Commit „feat: implement M5 distance and floor sensor simulation“, Push.
+   Kein M6.
+
+### Umsetzung durch die KI
+
+- **F-25 → ENV-12:**
+  - neue Anforderung ENV-12 (E, Umsetzung in M11)
+  - F-25-Zeile in `review_findings.md` ergänzt
+  - `collision_model.md` §2.6 (Abschnitt „Anforderung für M11“ statt der
+    vorherigen „nicht geplanten“ Massnahme)
+  - M11-Zeile im Plan
+- **ADR-09 ergänzt:** Sensorkennlinien als Profilfelder mit den V4.1-Werten
+  (Distanz mm, 0–1000, ohne Treffer 1000, idealer Strahl; Boden weiss 100,
+  schwarz 900, grün 700, Schwelle 400, Punktmessung, Farbtonregel) und der
+  Validierung der Semantik. Vorher stand ADR-09 nur allgemein, die Werte
+  fehlten dort.
+- **Konsistenzprüfung per Skript** gegen das tatsächliche Profil
+  (`ROBI_V4_1`): PAR-01…05, SEN-07/08, ADR-09, OQ-04, OQ-05, `architecture.md`
+  §6 und die Erwähnung von OQ-16. Alle OK, nach Korrektur der Prüfung selbst
+  (siehe Fehlerabschnitt).
+- **Mutationen:** direkte Suche nach allen Mustern aus M1 bis M5 in
+  9 Modulen; keine Muster, Originalzeilen vollständig, keine Rückstände.
+- **Commit und Push:** siehe Nachtrag.
+
+### Betroffene Dateien
+
+- Dieser Prompt: `docs/requirements.md` (ENV-12), `docs/review_findings.md`,
+  `docs/collision_model.md`, `docs/implementation_plan.md`,
+  `docs/architecture_decisions.md` (ADR-09), `docs/prompt_diary.md`
+- Commit zusätzlich der M5-Stand aus Prompt 019
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- `pytest` → `477 passed, 1 warning`; `pytest .` → `477 passed, 1 warning`.
+- `--verify` → `OK`.
+- Konsistenzprüfung: 11 von 11 Punkten OK (nach Korrektur), ENV-12
+  vorhanden. Querverweise: keine undefinierten oder doppelten IDs.
+- Prüfpunkte: M5 ✅; F-24 und F-26 „behoben“; F-25 „dokumentiert“ mit ENV-12
+  und §2.6; Index 16 Dateien, keine verdächtigen.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Falsch-negative Konsistenzprüfung:** Die Prüfung für PAR-03 suchte nach
+  „idealer“, im Dokument steht korrekt „ideales Strahlmodell … kein
+  Rauschen“. Gefehlt hatte also die Prüfung, nicht das Dokument. Mit dem
+  korrekten Suchbegriff: OK.
+
+### Korrekturen und Erkenntnisse
+
+- Auch Prüfskripte können falsch sein. Ein „FEHL“ muss am Dokument
+  nachgesehen werden, bevor das Dokument geändert wird.
+- Eine Konsistenzprüfung gegen das ausführbare Profil statt gegen
+  abgeschriebene Zahlen stellt sicher, dass Dokumente und Code dieselben
+  Werte nennen.
 
 ### Manuelle Verifikation durch den Benutzer
 

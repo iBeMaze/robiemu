@@ -3,7 +3,8 @@
 > **Status:** Dokumentation zu `src/robiemu/model/collision.py` (M4, Prompt 016),
 > ergänzt in Prompt 018. Entscheidungsgrundlage: ADR-11, ENV-07, ENV-10,
 > ENV-11, ENC-03. Alle Zahlen stammen aus ausgeführten Rechnungen bzw.
-> Messungen (Abschnitt 5).
+> Messungen (Abschnitt 5). Ergänzt in Prompt 019: F-24 (Prüfabstand abhängig
+> vom Radius), F-25 (§2.6) und F-26 (§2.5).
 
 ## 1. Modell in Kürze
 
@@ -16,8 +17,8 @@
   gilt (Herauslösen aus Überlappungen, ENV-11).
 - **Bahnprüfung:** Der Mittelpunkt bewegt sich innerhalb eines Schritts exakt
   auf einer Geraden oder einem Kreisbogen. Geprüft wird in gleichen
-  Zeitabständen mit höchstens `δ = MAX_SAMPLE_SPACING = 2 mm` Bahnlänge
-  zwischen zwei Prüfpunkten. Am ersten unzulässigen Prüfpunkt bestimmt eine
+  Zeitabständen mit höchstens `δ = min(MAX_SAMPLE_SPACING, r/2)` Bahnlänge
+  zwischen zwei Prüfpunkten (V4.1: δ = 2 mm; `sample_spacing`, F-24). Am ersten unzulässigen Prüfpunkt bestimmt eine
   Bisektion den letzten zulässigen Zeitpunkt.
 
 ## 2. Maximale unentdeckte Eindringtiefe
@@ -90,8 +91,10 @@ Die Schranken gelten unter folgenden Voraussetzungen:
    Ort nicht, und es gibt nichts zu prüfen.
 4. **Kein Durchqueren:** Ein Hindernis vollständig zu durchqueren, erfordert,
    dass der Mittelpunkt es überquert. Dann liegt er an einem Prüfpunkt
-   höchstens δ/2 = 1 mm daneben, und weil δ/2 ≪ r, wird die Überlappung
-   erkannt. Das gilt für **beliebig dünne** Hindernisse (getestet bis 1 µm
+   höchstens δ/2 daneben. Mit δ = min(2 mm, r/2) gilt δ/2 ≤ r/4, die
+   Eindringtiefe dort beträgt also mindestens 3r/4, und die Überlappung wird
+   erkannt. Das gilt **für jeden Radius** (F-24: Vorher war δ fest 2 mm, und ein
+   Robi mit r = 0.28 mm sprang durch eine 1-µm-Wand). Das gilt für **beliebig dünne** Hindernisse (getestet bis 1 µm
    Dicke). Die Schranken oben betreffen nur **streifende** Kontakte.
 5. **Endergebnis:** Nach der Bisektion ist die **Endposition** jedes Schritts
    immer zulässig (`p ≤ max(EPS, p_Start)`). Die Schranke gilt nur für
@@ -104,13 +107,85 @@ Die Schranken gelten unter folgenden Voraussetzungen:
 | Gerade, Punkthindernis (Radius 1 nm) mittig zwischen zwei Prüfpunkten, an beiden genau berührend | Bewegung vollständig ausgeführt (nicht erkannt); grösste Eindringtiefe entlang der Bahn bei 100 001 Zwischenpunkten: **4.5371 µm** = Schranke. Die Schranke ist **scharf**. |
 | Drehung an Ort (ρ = 0.04 m), 4 mm Bahn, 2 Prüfpunkte | Abweichung der Bahnmitte von der Sehnenmitte **12.4993 µm** (Sagitta-Näherung 12.5000 µm) |
 
+### 2.5 Präzisierung: EPS und bestehende Überlappungen (F-26)
+
+Ein Prüfpunkt gilt als zulässig, wenn seine Eindringtiefe `p ≤ L` ist, mit
+dem Limit `L = max(EPS, p₀)` je Form (`p₀` = Eindringtiefe am Schrittanfang).
+Die Schranken aus §2.1/§2.2 beschreiben deshalb, wie weit `p` zwischen zwei
+Prüfpunkten **über L hinaus** steigen kann. Mit `r_L = r − L` gilt:
+
+| Fall | Schranke für `p` zwischen Prüfpunkten | Gültig, wenn |
+|------|---------------------------------------|--------------|
+| (a) **immer** | `p ≤ L + δ/2`. Die vorzeichenbehaftete Distanz ist 1-Lipschitz, und jeder Bahnpunkt liegt höchstens δ/2 Bahnlänge vom nächsten Prüfpunkt entfernt. | jede Bahn, jede Form, auch wenn der Mittelpunkt **im** Hindernis liegt |
+| (b) Gerade | `p ≤ L + r_L − √(r_L² − δ²/4) ≈ L + δ²/(8 r_L)` | Mittelpunkt ausserhalb der Form (signed distance > 0) und `r_L > δ/2` |
+| (c) Bogen | (b) zusätzlich `+ δ²/(8 ρ_min)` | wie (b), Bahnradius ≥ ρ_min |
+
+Konsequenzen:
+
+- **Ohne Überlappung** (`L = EPS = 1 nm`): `p ≤ EPS + 4.537 µm` (Gerade) bzw.
+  `≤ EPS + 17.037 µm` (Drehung an Ort). EPS verschiebt die Schranken aus §2.1
+  und §2.2 also nur um 1 nm.
+- **Mit Überlappung** wächst die mögliche Überschreitung, weil `r_L` kleiner
+  wird. Werte für V4.1 (r = 110.205 mm, δ = 2 mm; Rechnung Prompt 019):
+
+  | p₀ | r_L | Überschreitung von L, Gerade | Bogen (ρ = 0.04 m) |
+  |----|-----|------------------------------|--------------------|
+  | 0 | 110.205 mm | 4.537 µm | 17.037 µm |
+  | 30 mm | 80.205 mm | 6.234 µm | 18.734 µm |
+  | 100 mm | 10.205 mm | 49.111 µm | 61.611 µm |
+  | 109 mm | 1.205 mm | 532.284 µm | 544.784 µm |
+  | ≥ r − 1 mm | ≤ 1 mm (= δ/2) | nur Grobschranke (a): 1 mm | 1 mm |
+
+- **Mittelpunkt im Hindernis** (`p₀ > r`): Die Eindringtiefe ist dort das
+  Minimum der Abstände zu den Kanten, eine konkave Funktion. Ihr Maximum kann
+  zwischen zwei Prüfpunkten liegen; es gilt nur (a).
+- In allen Fällen gilt weiterhin: Die **Endposition** jedes Schritts erfüllt
+  `p ≤ L` (Bisektion), die Überschreitungen betreffen nur nie gespeicherte
+  Zwischenpositionen. Über mehrere Schritte nimmt `L` je Form nicht zu.
+
+### 2.6 Einschränkungen der Regel „Startüberlappung als Limit“ (F-25)
+
+Die Regel `L = max(EPS, p₀)` ermöglicht das Herauslösen (ENV-11) mit
+minimalem Aufwand. Sie hat folgende **bewusst in Kauf genommene**
+Einschränkungen. Der Algorithmus bleibt unverändert (Entscheid Prompt 019).
+
+1. **Gleiten in der Überlappung:** Bewegungen, bei denen die Eindringtiefe
+   konstant bleibt, sind unbegrenzt erlaubt. Beispiel (Prompt 019): Der Robi
+   überlappt eine Wand um 30 mm und fährt parallel 5 s mit `drive(100)`. Er
+   legt 0.489 m zurück, die Tiefe bleibt 30.00 mm.
+2. **Durchfahren statt Herauslösen:** Liegt der Kollisionsmittelpunkt in einem
+   Hindernis jenseits von dessen Mitte, nimmt die Tiefe in **beide**
+   Richtungen ab, also auch auf der Gegenseite. Beispiel: Mittelpunkt bei
+   y = −0.040 m in einer 5 cm dicken Wand (Mitte −0.025 m). Fahrt nach unten
+   ergibt nach 5 s y = −0.529 m, der Robi ist durch die Wand hindurch. Bei einer
+   **Randwand** kann der Robi so das Spielfeld verlassen. Zurück Richtung
+   Wandmitte bleibt er blockiert.
+3. **Keine Richtungsführung:** Das Limit sagt nur „nicht tiefer“. Welcher
+   Ausweg gewählt wird, bestimmen allein die Sollwerte des Steuerprogramms.
+4. **Limit pro Schritt und pro Form:** Das Limit wird zu Beginn jedes Schritts
+   neu bestimmt. Die Tiefe in einer Form nimmt über Schritte nicht zu. Ein
+   anderes Hindernis, das zu Beginn nicht überlappt, ist normal geschützt
+   (Limit EPS).
+5. **Höhere unentdeckte Überschreitung** bei tiefer Startüberlappung (§2.5).
+
+Ursache aller Punkte ist eine Überlappung, die nur durch **manuelle
+Szenenbearbeitung** entstehen kann (ENV-06/ENV-11). Bei normalem Betrieb ohne
+Startüberlappung treten sie nicht auf.
+
+**Anforderung für M11 (ENV-12, Prompt 020):** Bei aktivierten Randwänden darf
+der Robi nach einer manuell verursachten Überlappung das Spielfeld **nicht
+durch die Randwand verlassen** (Einschränkung 2). Die Umsetzung erfolgt mit
+der manuellen Szenenbearbeitung in M11, z. B. indem Platzierungen mit
+Überlappung einer Randwand verhindert oder korrigiert werden. Der
+Kollisionsalgorithmus bleibt bis dahin unverändert.
+
 ## 3. Numerische Toleranzen
 
 | Grösse | Wert | Ort | Bedeutung |
 |--------|------|-----|-----------|
 | `EPS` | 1e-9 m (bzw. m²) | `geometry` | Allgemeine Vergleichstoleranz. Berührung (Eindringtiefe ≤ EPS) ist keine Kollision. Kollinearität, Randpunkte, Mindestfläche und -kantenlänge von Polygonen. |
 | Limit je Form | `max(EPS, p_Start)` | `collision.overlap_limits` | Zulässige Eindringtiefe im Schritt; erlaubt das Herauslösen (ENV-11). |
-| `MAX_SAMPLE_SPACING` | 2e-3 m | `collision` | Maximale Bahnlänge zwischen Prüfpunkten (Abschnitt 2). |
+| `MAX_SAMPLE_SPACING` | 2e-3 m | `collision` | Obergrenze der Bahnlänge zwischen Prüfpunkten. Wirksamer Abstand `δ = sample_spacing(r) = min(2 mm, r/2)` (F-24; V4.1: 2 mm). |
 | `sample_count` | `ceil(L/δ − 1e-12)` | `collision` | `1e-12` verhindert einen zusätzlichen Prüfpunkt durch Rundung, wenn L ein exaktes Vielfaches von δ ist. |
 | `CONTACT_TOLERANCE` | 1e-10 m | `collision` | Genauigkeit des Kontaktpunkts entlang der Bahn. Die Bisektion endet, wenn das Restintervall ≤ 0.1 nm Bahn entspricht (`bisection_steps`: 24 Schritte bei 0.977 mm Bahn pro 10-ms-Schritt). Der Kontaktpunkt liegt immer auf der zulässigen Seite. |
 | `_SINC_SERIES_LIMIT` | 1e-4 | `kinematics` | Unterhalb dieses Arguments nutzt `sinc` die Reihe 1 − x²/6 (Abbruchfehler < x⁴/120 ≈ 8e-19). |

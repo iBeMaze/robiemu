@@ -24,9 +24,11 @@ Verfahren gegen Tunneling (ENV-10):
   exakt auf einem Kreisbogen bzw. einer Geraden. Zwischenposen liefert
   :func:`robiemu.model.kinematics.integrate_pose` für Teilzeiten.
 * Die Bahn wird in gleichen Zeitabständen geprüft, sodass der Mittelpunkt
-  zwischen zwei Prüfpunkten höchstens ``MAX_SAMPLE_SPACING`` zurücklegt.
+  zwischen zwei Prüfpunkten höchstens ``δ = min(MAX_SAMPLE_SPACING, r/2)``
+  zurücklegt (:func:`sample_spacing`, F-24: auch für sehr kleine Radien gilt
+  δ/2 < r).
   Um ein Hindernis zu durchqueren, müsste der Mittelpunkt es kreuzen; dabei
-  liegt er an einem Prüfpunkt höchstens ``MAX_SAMPLE_SPACING / 2`` daneben,
+  liegt er an einem Prüfpunkt höchstens ``δ / 2 ≤ r / 4`` daneben,
   was viel kleiner als der Radius ist. Unentdeckt bleiben kann nur ein
   streifender Kontakt mit einer Eindringtiefe von höchstens
   ``r − √(r² − δ²/4) ≈ δ²/(8r)`` auf geraden Bahnen (V4.1: 4.54 µm) bzw.
@@ -50,7 +52,7 @@ from robiemu.model.kinematics import integrate_pose, step, wheel_speeds
 from robiemu.model.robot import RobotProfile, RobotState
 
 MAX_SAMPLE_SPACING = 0.002
-"""Maximaler Weg des Kollisionsmittelpunkts zwischen zwei Prüfpunkten (m)."""
+"""Obergrenze für den Weg des Kollisionsmittelpunkts zwischen zwei Prüfpunkten (m)."""
 CONTACT_TOLERANCE = 1e-10
 """Genauigkeit des Kontaktpunkts entlang der Bahn (m); bestimmt die Zahl der Halbierungen."""
 
@@ -121,6 +123,19 @@ def center_path_speed(state: RobotState, profile: RobotProfile) -> float:
     v, omega = (v_left + v_right) / 2, (v_right - v_left) / profile.wheel_base
     offset = profile.collision_center
     return math.hypot(v - omega * offset.y, omega * offset.x)
+
+
+def sample_spacing(radius: float) -> float:
+    """Prüfabstand für einen Kollisionsradius: min(MAX_SAMPLE_SPACING, r/2) (F-24).
+
+    Ein Durchqueren ist ausgeschlossen, solange δ/2 < r gilt. Mit δ ≤ r/2
+    bleibt eine Marge: Am nächsten Prüfpunkt beträgt die Eindringtiefe
+    mindestens 3r/4.
+
+    >>> sample_spacing(0.11), sample_spacing(0.001)
+    (0.002, 0.0005)
+    """
+    return min(MAX_SAMPLE_SPACING, radius / 2)
 
 
 def sample_count(path_length: float, spacing: float = MAX_SAMPLE_SPACING) -> int:
@@ -219,7 +234,7 @@ def allowed_duration(state: RobotState, profile: RobotProfile, shapes: tuple[Sha
         return 0.0
     limits = overlap_limits(shapes, _center_at(state, profile, 0.0), profile.collision_radius)
     path_length = center_path_speed(state, profile) * dt
-    count = sample_count(path_length)
+    count = sample_count(path_length, sample_spacing(profile.collision_radius))
     blocked = _first_blocked_index(lambda k: _admissible_at(state, profile, shapes, limits, dt * k / count), count)
     if blocked is None:
         return dt
