@@ -1590,6 +1590,11 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 - `pytest`: `146 passed, 1 warning` (bekannte FastAPI-Warnung, siehe
   Prompt 008)
 - `--verify`: `OK`
+- **Nachtrag nach Commit und Push:** Commit `7433baa` („feat: implement M1
+  geometry model and improve architecture tests“, 8 Dateien, +1163/−21).
+  Vor dem Push: `origin/main` = `eb57c0c`, ahead/behind `0 1`. Push:
+  `eb57c0c..7433baa  main -> main`; danach `origin/main` = `HEAD` =
+  `7433baa`. Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - Mutationsprüfung: `Mutationsmuster gefunden: keine`,
   `Originalzeilen vorhanden: 7/7`, Rückstände: keine
 
@@ -1602,6 +1607,472 @@ Keine aufgetreten.
 - Ein Backup-Vergleich beweist nur Gleichheit mit dem Backup, nicht mit dem
   Original. Die direkte Suche nach allen Mutationsmustern ist der stärkere
   Nachweis.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 011 – Review-Findings F-16–F-18, M2 Umgebung und Szenen
+
+<!-- prompt-meta: {"number": 11, "sha256": "9e95e17aa700736c6ec31a4ddb8d555f11a10984df89bbc4b3fb9a1a086eef0c", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:37:12+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:37:12 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M1 wurde unabhängig anhand des GitHub-Commits 7433baa überprüft und wird freigegeben.
+
+Beim Review wurden folgende zusätzliche Findings identifiziert:
+
+- F-16: ray_circle_distance() kann aufgrund der EPS-Toleranz einen geringfügig negativen Wert zurückgeben. Überprüfe die Berechnung und ergänze einen Regressionstest.
+- F-17: Ungültige geometrische Daten wie unendliche Radien, NaN-Koordinaten und selbstüberschneidende Polygone werden nicht vollständig abgefangen. Berücksichtige dies bei der Validierung der Szenendaten.
+- F-18: Der Eigenschaftstest test_ray_segment_hit_lies_on_segment_and_matches_sampling kann Schnittpunkte zwischen den Abtastpunkten übersehen. Prüfe eine analytische Kontrollrechnung als Alternative.
+
+Überprüfe die Findings kritisch, dokumentiere sie in docs/review_findings.md und behebe sie im Rahmen von M2, sofern sie zutreffen.
+
+Beginne anschliessend mit der Implementierung von M2 gemäss implementation_plan.md und problem_decomposition.md.
+
+Implementiere:
+
+**model/environment.py**
+- Arena
+- Obstacle
+- FloorMarking
+- Scene
+- Ermittlung der Bodenfarbe an einer Position unter Berücksichtigung überlagerter Markierungen
+- Abfrage der Hindernisgeometrien
+- Verschieben, Drehen und Entfernen von Objekten anhand eindeutiger IDs
+
+**model/scene_io.py**
+- Konvertierung zwischen Scene und JSON-kompatiblen Dictionaries
+- Validierung der Szenendaten
+- Verlustfreier Roundtrip der Szenendaten
+
+Verwende die bestehenden geometrischen Datenstrukturen aus M1. Vermeide doppelte Implementierungen geometrischer Berechnungen.
+
+Weitere Vorgaben:
+- SI-Einheiten und mathematisches Koordinatensystem gemäss ADR-15.
+- Grüne Bodenmarkierungen und lilafarbene Hindernisse.
+- Eindeutige Objekt-IDs.
+- Bodenmarkierungen beeinflussen später die Bodensensoren, stellen aber keine mechanischen Hindernisse dar.
+- Bei überlagerten Bodenmarkierungen bestimmt die oberste Markierung die Bodenfarbe.
+- Keine Dateisystemzugriffe oder Netzwerkkommunikation im Model.
+- Eine einfache Beispielszene für die Tests genügt. Die vollständige Szenenauswahl erfolgt in M12.
+
+Stelle vor der Implementierung die Teilprobleme, Datenstrukturen und Funktionssignaturen kurz vor.
+
+Halte dich an CLAUDE.md und implementiere bottom-up mit Doctests und ergänzenden Unit-Tests.
+
+Führe sämtliche Tests aus, überprüfe die Abnahmekriterien von M2 und dokumentiere die tatsächlichen Ergebnisse im Prompt-Tagebuch.
+
+Beginne noch nicht mit M3. Erstelle noch keinen Commit und verändere den Webserver nicht.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M1 ist freigegeben (Commit `7433baa`). Die Findings F-16 (negative
+   Kreisdistanz), F-17 (ungültige Geometriedaten) und F-18 (lückenhafter
+   Eigenschaftstest) kritisch prüfen, dokumentieren und in M2 beheben.
+2. **M2 umsetzen:**
+   - `model/environment.py`: Arena, Obstacle, FloorMarking, Scene,
+     Bodenfarbe mit Überlagerung, Hindernisgeometrien, Objekte per ID
+     verschieben, drehen, entfernen
+   - `model/scene_io.py`: Dict-Konvertierung, Validierung, verlustfreier
+     Roundtrip
+
+   Vorgaben: SI, grün/lila, eindeutige IDs, Markierungen sind keine
+   Hindernisse, die oberste Markierung zählt, kein Datei- oder
+   Netzwerkzugriff, eine Beispielszene. Entwurf vorher vorstellen, bottom-up
+   mit Doctests und Unit-Tests.
+3. Kein M3, kein Commit, Webserver unverändert.
+
+### Umsetzung durch die KI
+
+**Findings vor der Übernahme geprüft (alle zutreffend):**
+- **F-16:** Ursprung `1 + EPS/2` → Rückgabe `-5.0e-10`.
+- **F-17:** Radius `inf`, NaN-Mittelpunkt, NaN- bzw. inf-Ecken, doppelte
+  Ecke und Selbstüberschneidung mit Fläche ≠ 0 wurden alle **akzeptiert**.
+  Die „Fliege“ wurde nur zufällig über Fläche 0 abgelehnt.
+- **F-18:** Mutation „Treffer mit u > 0.5 verwerfen“. Der Test schlug **nur**
+  wegen der Abdeckungsbedingung fehl (`assert 174 > 200`), nicht wegen der
+  Abtastprüfung.
+
+**Korrekturen in `geometry.py`:**
+- F-16: `max(far, 0.0)`.
+- F-17: Validierung in den Konstruktoren `Circle` und `Polygon`. Neu sind
+  `Vec2.is_finite`, `segments_intersect` und `is_simple_polygon`.
+- Neu für M2, damit keine Geometrie doppelt implementiert wird:
+  `shape_center`, `translate_shape`, `rotate_shape`.
+
+**F-18:** Die Abtastung ist durch eine analytische Kontrollrechnung ersetzt
+(vorzeichenbehaftete Abstände zur Strahlgeraden). Sie prüft Treffer,
+Nicht-Treffer und Distanz.
+
+**Entwurf M2** (vor der Implementierung vorgestellt):
+- `Arena` mit `walls` (konfigurierbar, weil OQ-09 offen ist).
+- `Obstacle` (Standard lila) und `FloorMarking` (Standard grün).
+  Listenreihenfolge = Stapel, die letzte Markierung liegt oben.
+- `Scene` validiert IDs (eindeutig, `robot` reserviert), Farben `#rrggbb` und
+  die Startpose.
+- Bearbeitungen liefern eine neue Szene. `rotate_object` dreht relativ um den
+  Formmittelpunkt (architecture.md angepasst; vorher stand dort eine absolute
+  `heading`).
+
+**Implementierung:**
+- `environment.py`: `is_hex_color`, `_require_color`, `Arena.wall_shapes`,
+  `floor_color_at`, `obstacle_shapes`, `find_object`, `_updated`,
+  `_replace_object`, `move_object`, `rotate_object`, `remove_object`,
+  `example_scene`.
+- `scene_io.py`:
+  - `scene_to_dict` mit `_shape_to_dict` und `_objects_to_list`
+  - `scene_from_dict` mit `_fields`, `_number`, `_typed`, `_point`,
+    `_shape_from_dict`, `_objects_from_list`
+  - `SceneFormatError` mit Pfadangabe
+  - strenge Validierung (unbekannte Felder, endliche Zahlen, kein `bool`)
+  - `rect` nur als Eingabe, wird zu `polygon` normalisiert
+- Handgeschriebenes JSON-Fixture `tests/fixtures/scenes/example.json`, das
+  `example_scene()` entsprechen muss.
+- Unit-Tests: `test_environment.py` (21), `test_scene_io.py` (21) und
+  13 neue Tests in `test_geometry.py` (F-16/F-17, analytische Kontrolle).
+- Dokumente:
+  - `architecture.md`: Szenenformat und `rotate_object`
+  - `problem_decomposition.md` 1.1/1.2
+  - `implementation_plan.md`: M2 ✅
+  - `open_questions.md`: OQ-09 (Wände konfigurierbar)
+  - `review_findings.md`: F-16 bis F-18 behoben
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/environment.py`, `src/robiemu/model/scene_io.py`,
+  `tests/unit/test_environment.py`, `tests/unit/test_scene_io.py`,
+  `tests/fixtures/scenes/example.json`
+- Geändert: `src/robiemu/model/geometry.py`, `tests/unit/test_geometry.py`,
+  `docs/architecture.md`, `docs/problem_decomposition.md`,
+  `docs/implementation_plan.md`, `docs/open_questions.md`,
+  `docs/review_findings.md`, `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver, Controller, View, Konfiguration.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- Geometrie nach F-16/F-17: `98 passed` (Model und Architektur).
+- F-18 (neuer Test): `38 passed`. Mutationen `u > 0.8`, `u > 1.2` und
+  `t < 0.1` werden jeweils mit `1 failed` erkannt.
+- F-16/F-17-Regressionstests gegen den **alten** `geometry.py` aus
+  `7433baa`: `11 failed, 2 passed`. Bestanden haben die Gegenprobe mit
+  gültigen konkaven Polygonen und der Fliegen-Fall, der schon vorher über
+  Fläche 0 abgelehnt wurde. Mit dem neuen Code: grün.
+- Architekturtest meldete zweimal fehlende Doctests (siehe Fehlerabschnitt),
+  danach grün.
+- Doctests direkt mit `python -m doctest` für `geometry`, `environment` und
+  `scene_io`: alle OK.
+- Unit-Tests erster Lauf: `1 failed, 41 passed` (siehe Fehlerabschnitt).
+  Danach `93 passed`.
+- **Mutationsprobe M2:**
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | E1 unterste statt oberste Markierung | `2 failed` |
+  | E2 Markierungen als Hindernisse | `2 failed` |
+  | E3 doppelte IDs erlaubt | `4 failed` |
+  | E4 Entfernen löscht falsche Objekte | `4 failed` |
+  | S1 unbekannte Felder erlaubt | `2 failed` |
+  | S2 `bool` als Zahl akzeptiert | `2 failed` |
+
+  Die Originale sind wiederhergestellt (`cmp` identisch).
+- **Gesamtlauf:** `240 passed, 1 warning` (bekannte FastAPI-Warnung).
+  Davon Doctests: 39 geometry, 18 environment, 11 scene_io.
+- `prompt_diary.py --verify` → `OK`.
+- Model importiert nur `math`, `re`, `dataclasses`, `typing` und eigene
+  Model-Module. Webserver, Controller und View unverändert.
+- **Abnahme M2:**
+  - JSON laden und speichern ergibt identische Daten: Fixture, Roundtrip und
+    100 zufällige Szenen über `json.dumps`/`loads`
+  - `floor_color_at` bei Überlagerung korrekt: Test mit vertauschter
+    Reihenfolge
+  - Objekte verschieben und entfernen
+
+  Alle **erfüllt**.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Halluzination der KI:** Als Begründung für explizite Streifenkoordinaten
+  behauptete die KI, `1.0 + 0.2 * i` ergebe `1.2000000000000002`, und schrieb
+  das als Kommentar in den Code. Die Prüfung `[1.0 + 0.2 * i == x …]` ergab
+  `[True, True, True]`; die Aussage war falsch (verwechselt mit Fällen wie
+  `0.1 + 0.2`). Der Kommentar wurde korrigiert, die expliziten Werte
+  bleiben aus Gründen der Lesbarkeit.
+- **Verstoss gegen die eigene Regel:** Die Doctests in `scene_io.py`
+  verwendeten zunächst Tracebacks mit `robiemu.model.scene_io.SceneFormatError`,
+  obwohl `CLAUDE.md` dafür `try/except` vorschreibt. Mit
+  `python -m doctest` scheiterten sie tatsächlich (Modulname `scene_io`).
+  9 Doctests wurden automatisch umgestellt und stichprobenartig kontrolliert.
+- **Architekturtest schlug an (gewollt):** verschachtelte Hilfsfunktionen
+  ohne Doctest (`_replace_object.updated`, `scene_to_dict.objects`) und die
+  Klasse `SceneFormatError` ohne Doctest. Die Hilfsfunktionen wurden als
+  eigenständige Funktionen mit Doctests herausgezogen (`_updated`,
+  `_objects_to_list`).
+- **Unit-Test mit exakter Gleichheit:** Nach `move_object` lag der Mittelpunkt
+  bei `0.19999999999999996` statt `0.2` (Verschiebung um eine Differenz).
+  Das ist korrektes Gleitkommaverhalten; der Test vergleicht jetzt mit
+  Toleranz.
+- **Fehlgeschlagenes Hilfsskript:** Das Python-Skript für die
+  Dokumentänderungen brach mit `SyntaxError` ab (String mit `'''` geöffnet,
+  mit `"""` geschlossen). Weil Python vor der Ausführung parst, wurde nichts
+  geschrieben (per `git diff` bestätigt). Korrigiert erneut ausgeführt.
+
+### Korrekturen und Erkenntnisse
+
+- Validierung gehört in die Konstruktoren der Geometrie. Damit sind alle
+  Nutzer geschützt (Szenen, später Simulation), nicht nur `scene_io`.
+- Ein Eigenschaftstest muss beide Zweige wirklich prüfen. Die Mutationsprobe
+  zeigt, ob er das tut: F-18 wurde damit belegt und die Korrektur
+  nachgewiesen.
+- Die Doctest-Regel wirkt auch gestalterisch: Verschachtelte Hilfsfunktionen
+  sind nicht doctestbar und werden deshalb zu kleinen, eigenständigen
+  Funktionen (KISS/SRP).
+- Auch scheinbar triviale Behauptungen über Gleitkommazahlen vor dem
+  Festhalten nachrechnen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 012 – Webserver starten
+
+<!-- prompt-meta: {"number": 12, "sha256": "ab0c204abf9dbe7fdb07ea4abc345144774f9d7d705991990858ad4d6c46e9c6", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:48:23+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:48:23 +0100
+
+### Originalprompt
+
+```text
+starte den webserver
+```
+
+### Ziel des Prompts
+
+Die Webapp lokal starten, damit der Benutzer sie im Browser prüfen kann.
+
+### Umsetzung durch die KI
+
+- `.venv/bin/python -m robiemu` als Hintergrundprozess gestartet
+  (Standardport 8000).
+- Bereitschaft per HTTP geprüft, bevor die Rückmeldung an den Benutzer ging.
+- Hinweis: Der Stand entspricht M2. Die Weboberfläche ist seit M0
+  unverändert (Startseite mit WebSocket-Verbindungstest). Die Simulation ist
+  im Browser erst ab M9 sichtbar.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (Eintrag 012). Kein Code geändert.
+
+### Tests und Testergebnisse
+
+- `GET http://127.0.0.1:8000/` → `200`.
+- Server-Log: `RobiEmu läuft auf http://127.0.0.1:8000/`, uvicorn
+  `Application startup complete`.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine aufgetreten.
+
+### Korrekturen und Erkenntnisse
+
+Keine.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 013 – M2-Freigabe, Entscheide für M3/M4, Commit und Push
+
+<!-- prompt-meta: {"number": 13, "sha256": "f19605487ca6b38748aca5386c00ee9d3165ff26ade14d71216c2a70685103ab", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:50:35+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:50:35 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M2 wird auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Überprüfe vor dem Commit:
+
+- Sämtliche Tests bestehen.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- M2 ist im Implementierungsplan als abgeschlossen markiert.
+- Der Status von F-16, F-17 und F-18 ist dokumentiert.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Folgende Entscheidungen für M3 werden bereits festgehalten:
+
+**W-06 – Drehrichtung**
+- turn(+) dreht den Robi vorläufig im Uhrzeigersinn.
+- Die Drehrichtung der RobiAPI ist unabhängig vom mathematischen Koordinatensystem.
+- Das Vorzeichen bleibt im RobotProfile konfigurierbar.
+- Die tatsächliche Drehrichtung muss noch validiert werden.
+
+**OQ-06 – Physikalische Parameter**
+- Sämtliche Roboterabmessungen, Radabstand, Raddurchmesser, maximale Radgeschwindigkeit und Sensorpositionen sind konfigurierbar.
+- Vorläufige Parameter müssen als Annahmen gekennzeichnet und begründet werden.
+- Verwende die Zeitangaben der bestehenden Steuerprogramme zur vorläufigen Kalibrierung.
+- RobiV0_Abgabe.ipynb verwendet beim Einparken turn(50) während 2250 ms. Unter der Annahme einer 90°-Drehung ergibt das bei linearer Skalierung eine maximale Winkelgeschwindigkeit von ungefähr 1.396 rad/s.
+
+**OQ-07 – Bewegungsverhalten**
+- Motor-Sollwerte werden unmittelbar übernommen.
+- Keine Beschleunigungsrampe und keine elektrische Motorphysik.
+- Geschwindigkeitsbefehle werden auf [-100, 100] begrenzt.
+
+**OQ-09 – Kollision**
+- Bewegung bei einer Kollision blockieren.
+- Motor-Sollwerte beibehalten.
+- Rückwärtsfahren und Wegdrehen weiterhin ermöglichen.
+- Umsetzung erst in M4.
+
+**OQ-10 – Encoder**
+- Encoder simulieren und später in der View anzeigen.
+- Auflösung gemäss V4.1-Referenz.
+- Vorzeichen entsprechend der tatsächlichen Radbewegung.
+
+Aktualisiere die betroffenen Requirements, ADRs und offenen Fragen. Unterscheide zwischen bestätigten Designentscheidungen und noch zu validierenden physikalischen Annahmen.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M2 environment model and scene serialization
+
+Pushe auf origin/main.
+
+Beginne noch nicht mit M3. Zuerst erfolgt die unabhängige Codeprüfung von M2.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M2 vorläufig freigeben. Vor dem Commit prüfen: alle Tests,
+   Tagebuch-Integrität, Mutationen rückgängig, M2 im Plan, Status von F-16 bis
+   F-18 dokumentiert, keine Referenz- oder temporären Dateien.
+2. Entscheide für M3 festhalten:
+   - W-06: `turn(+)` vorläufig im Uhrzeigersinn, Vorzeichen konfigurierbar,
+     Validierung offen
+   - OQ-06: alles konfigurierbar, Annahmen kennzeichnen, Kalibrierung aus
+     NBA `einparken` (ω_max ≈ 1.396 rad/s)
+   - OQ-07: Sollwerte sofort, keine Rampe, Begrenzung
+   - OQ-09: blockieren, Sollwerte bleiben, Herausbewegen möglich (M4)
+   - OQ-10: Encoder mit 528 Schritten, Vorzeichen = Radbewegung
+
+   Requirements, ADRs und offene Fragen aktualisieren. Bestätigte
+   Entscheidungen von zu validierenden Annahmen trennen.
+3. Commit „feat: implement M2 environment model and scene serialization“,
+   Push auf `origin/main`. Kein M3.
+
+### Umsetzung durch die KI
+
+**Prüfung vor dem Commit:**
+- **Mutationen:** direkte Suche nach **allen** Mutationsmustern aus M1, der
+  F-18-Gegenprobe und M2:
+  - `geometry`: keine Muster, Originalzeilen 7/7
+  - `environment`: keine Muster, 4/4
+  - `scene_io`: keine Muster, 2/2
+  - keine Backup-Rückstände
+- **Tests:** 240 bestanden.
+- **Integrität:** `--verify` → `OK`.
+- **M2 im Plan:** ✅
+- **F-16 bis F-18:** 3 Zeilen mit Status **behoben**.
+- **Index:** `git add -A --dry-run` ergibt 13 Dateien, keine verdächtigen.
+
+**Kalibrierung nachgerechnet:**
+- `turn(50)` 2250 ms ≈ 90° ergibt ω(50) = 0.6981 rad/s, also
+  **ω_max = 1.3963 rad/s** (80 °/s). Der Wert aus dem Prompt ist bestätigt.
+- Plausibilitätsprüfung mit weiteren Zeitangaben: RP `einparken` (`turn(100)`
+  1200 ms) ergibt 1.309 rad/s (−6.2 %). NBA `achtFahren` (L100/R30, 15.1 s je
+  Vollkreis) ergibt 1.189 rad/s (−14.9 %).
+- Die Lineargeschwindigkeit folgt aus v_max = ω_max·b/2 und ist ohne Radabstand
+  b nicht bestimmbar. b bleibt eine Annahme für M3.
+
+**Dokumentiert:**
+- `requirements.md`:
+  - MOT-06 (Begrenzung), MOT-08 (sofort, keine Rampe), MOT-11
+    (Kalibrierung), MOT-12 (alles konfigurierbar)
+  - neu MOT-13 (Drehsinn)
+  - ENC-01/02 (jetzt explizit)
+  - ENV-07 (Kollisionsverhalten)
+  - PAR-06/07 als gekennzeichnete Annahmen mit Plausibilitätswerten, PAR-08
+    entfällt, neu PAR-09 (tatsächlicher Drehsinn)
+  - ANN-06 vorläufig bestätigt
+  - neu §7.1: Tabelle „bestätigte Designentscheidung“ vs. „zu validierende
+    Annahme“
+- `open_questions.md`: W-06, OQ-06 teilweise geklärt; OQ-07, OQ-09, OQ-10
+  geklärt.
+- `architecture_decisions.md`: ADR-09 (Drehsinn-Vorzeichen und Annahmen im
+  Profil), ADR-11 (Verhalten festgelegt, Footprint weiterhin Vorschlag).
+- `architecture.md` §6: Konfigurationstabelle nachgeführt.
+
+**Commit und Push:** siehe Nachtrag.
+
+### Betroffene Dateien
+
+- Dieser Prompt: `docs/requirements.md`, `docs/open_questions.md`,
+  `docs/architecture_decisions.md`, `docs/architecture.md`,
+  `docs/prompt_diary.md`
+- Commit zusätzlich der M2-Stand aus Prompt 011/012 (Code, Tests, Fixture,
+  Dokumente)
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- `pytest`: `240 passed, 1 warning` (vor und nach den Dokumentänderungen)
+- `--verify`: `OK`
+- Querverweise nach dem Abschluss: keine undefinierten Anforderungs-,
+  PAR-, W- oder OQ-IDs, keine doppelten IDs, keine offenen Codeblöcke;
+  MOT-13, PAR-09 und §7.1 je genau einmal vorhanden
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Fehlgeschlagenes Hilfsskript mit Teiländerung:** Beim Einfügen von §7.1
+  übergab das Skript `edit()` eine Liste statt eines Paars
+  (`ValueError: too many values to unpack`). Die Änderungen **davor** waren
+  schon geschrieben, `requirements.md` war also teilweise geändert, die
+  übrigen Dokumente noch nicht.
+- Zusätzlich lief die nachgelagerte Prüfung im **falschen Verzeichnis**
+  (`cd docs` wurde wegen `&&` übersprungen) und war damit wertlos (Meldungen
+  „No such file“).
+- **Vorgehen:** Nicht blind wiederholen, denn das hätte MOT-13 und PAR-09
+  doppelt eingefügt. Zuerst den Teilzustand per `git diff` und Zählung
+  bestimmt: Kopfzeile und Zeilen ersetzt, MOT-13 und PAR-09 je einmal, §7.1
+  fehlte. Danach nur die fehlenden Schritte aus dem Originalskript
+  ausgeschnitten, den Fehler korrigiert und ausgeführt. Die Prüfung lief dann
+  im richtigen Verzeichnis.
+
+### Korrekturen und Erkenntnisse
+
+- Dokumentänderungen per Skript sind nicht atomar. Nach einem Abbruch muss
+  der Teilzustand bestimmt werden, bevor man fortfährt. Besser: Skripte
+  idempotent schreiben oder erst alle Ersetzungen im Speicher vorbereiten
+  und am Ende schreiben.
+- Prüfskripte mit `&&`-Ketten können bei einem frühen Fehler im falschen
+  Verzeichnis weiterlaufen. Absolute Pfade verwenden.
+- Die Plausibilitätsprüfung der Kalibrierung mit unabhängigen Zeitangaben
+  (−6 %, −15 %) zeigt die Unsicherheit und begründet, warum PAR-07 als
+  Annahme gekennzeichnet bleibt.
 
 ### Manuelle Verifikation durch den Benutzer
 

@@ -158,25 +158,44 @@ def test_normalize_angle_property() -> None:
         assert math.sin(wrapped) == pytest.approx(math.sin(angle), abs=1e-9)
 
 
-def test_ray_segment_hit_lies_on_segment_and_matches_sampling() -> None:
-    """Treffer liegen auf der Strecke; Nicht-Treffer werden durch Abtasten bestätigt."""
+def _expected_ray_segment(origin: Vec2, direction: Vec2, a: Vec2, b: Vec2) -> float | None:
+    """Analytische Kontrollrechnung (F-18), unabhängig formuliert.
+
+    Statt des 2x2-Gleichungssystems der Implementierung: vorzeichenbehaftete
+    Abstände der Endpunkte zur Strahlgeraden. Haben beide dasselbe Vorzeichen,
+    gibt es keinen Schnitt; sonst liegt der Schnittpunkt bei der Interpolation
+    s_a / (s_a - s_b) auf der Strecke.
+    """
+    s_a, s_b = direction.cross(a - origin), direction.cross(b - origin)
+    if s_a * s_b > 0:
+        return None
+    crossing = a + (b - a) * (s_a / (s_a - s_b))
+    t = (crossing - origin).dot(direction)
+    return t if t >= 0 else None
+
+
+def test_ray_segment_matches_analytic_control() -> None:
+    """Treffer und Nicht-Treffer samt Distanz stimmen mit der Kontrollrechnung überein (F-18)."""
     rng = random.Random(SEED + 3)
-    hits = 0
+    hits = misses = 0
     for _ in range(N):
         origin, a, b = _rand_vec(rng), _rand_vec(rng), _rand_vec(rng)
         direction = Vec2(1.0, 0.0).rotated(rng.uniform(0, math.tau))
-        t = ray_segment_distance(origin, direction, a, b)
-        if t is not None:
-            hits += 1
-            assert t >= 0
-            assert point_segment_distance(origin + direction * t, a, b) < 1e-7
+        s_a, s_b = direction.cross(a - origin), direction.cross(b - origin)
+        if min(abs(s_a), abs(s_b), abs(s_a - s_b)) < 1e-6:
+            continue  # Endpunkt fast auf der Geraden bzw. fast parallel: Toleranzbereich
+        expected = _expected_ray_segment(origin, direction, a, b)
+        if expected is not None and expected < 1e-6:
+            continue  # Schnitt fast im Ursprung: Toleranzbereich
+        actual = ray_segment_distance(origin, direction, a, b)
+        if expected is None:
+            misses += 1
+            assert actual is None
         else:
-            samples = (a + (b - a) * (i / 400) for i in range(401))
-            for p in samples:
-                rel = p - origin
-                ahead = rel.dot(direction) > 1e-6
-                assert not (ahead and abs(direction.cross(rel)) < 1e-12)
-    assert hits > N // 10  # Test deckt beide Fälle ab
+            hits += 1
+            assert actual == pytest.approx(expected, abs=1e-9)
+            assert point_segment_distance(origin + direction * actual, a, b) < 1e-7
+    assert hits > N // 10 and misses > N // 10  # beide Fälle ausreichend abgedeckt
 
 
 def test_ray_circle_hit_is_first_boundary_point() -> None:
@@ -243,3 +262,54 @@ def test_circle_intersects_matches_distance() -> None:
         if abs(gap) < 1e-6:
             continue
         assert circle_intersects(obstacle, center, radius) == (gap < 0)
+
+
+# --------------------------------------------------------------------------- Regression F-16, F-17
+
+
+def test_ray_circle_distance_never_negative_near_boundary() -> None:
+    """F-16: Ursprünge knapp ausserhalb des Rands liefern nie eine negative Distanz."""
+    rng = random.Random(SEED + 8)
+    circle = Circle(Vec2(0.3, -0.2), 0.7)
+    for _ in range(N):
+        normal = Vec2(1.0, 0.0).rotated(rng.uniform(0, math.tau))
+        origin = circle.center + normal * (circle.radius + rng.uniform(-2 * EPS, 2 * EPS))
+        direction = Vec2(1.0, 0.0).rotated(rng.uniform(0, math.tau))
+        result = ray_circle_distance(origin, direction, circle)
+        assert result is None or result >= 0.0
+
+
+def test_ray_circle_distance_regression_case() -> None:
+    """F-16: konkreter Fall aus dem Review (vorher -5e-10)."""
+    origin = Vec2(1.0 + EPS / 2, 0.0)
+    assert ray_circle_distance(origin, Vec2(1.0, 0.0), Circle(Vec2(0.0, 0.0), 1.0)) == 0.0
+
+
+NAN, INF = float("nan"), float("inf")
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda: Circle(Vec2(0, 0), INF), "Radius muss endlich"),
+        (lambda: Circle(Vec2(NAN, 0), 1.0), "Mittelpunkt muss endlich"),
+        (lambda: Circle(Vec2(0, -INF), 1.0), "Mittelpunkt muss endlich"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(1, 0), Vec2(NAN, 1))), "endlich"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(INF, 0), Vec2(0, 1))), "endlich"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(1, 0), Vec2(1, 0), Vec2(0, 1))), "doppelte"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(1, 1), Vec2(1, 0), Vec2(0, 1))), "keine Fläche"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(2, 0), Vec2(2, 2), Vec2(1, -1), Vec2(0, 2))), "überschneidet"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(3, 0), Vec2(3, 1), Vec2(1, 0), Vec2(0, 1))), "überschneidet"),
+        (lambda: Polygon((Vec2(0, 0), Vec2(2, 0), Vec2(1, 0), Vec2(1, 1))), "überschneidet"),
+    ],
+)
+def test_invalid_shapes_are_rejected(make, message: str) -> None:
+    """F-17: unendliche oder NaN-Werte und selbstüberschneidende Polygone werden abgelehnt."""
+    with pytest.raises(ValueError, match=message):
+        make()
+
+
+def test_simple_concave_polygons_are_accepted() -> None:
+    """Gegenprobe F-17: einfache konkave Polygone (L, U) bleiben gültig."""
+    Polygon((Vec2(0, 0), Vec2(2, 0), Vec2(2, 1), Vec2(1, 1), Vec2(1, 2), Vec2(0, 2)))
+    Polygon((Vec2(0, 0), Vec2(3, 0), Vec2(3, 2), Vec2(2, 2), Vec2(2, 1), Vec2(1, 1), Vec2(1, 2), Vec2(0, 2)))

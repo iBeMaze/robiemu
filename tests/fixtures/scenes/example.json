@@ -1,0 +1,15 @@
+{
+  "name": "beispiel",
+  "arena": {"width": 2.0, "height": 1.5},
+  "robot_start": {"x": 0.3, "y": 0.75, "heading": 0.0},
+  "obstacles": [
+    {"id": "zylinder", "shape": {"type": "circle", "cx": 1.7, "cy": 1.2, "r": 0.1}},
+    {"id": "mauer", "shape": {"type": "rect", "x": 0.6, "y": 0.0, "w": 0.05, "h": 0.4}}
+  ],
+  "markings": [
+    {"id": "streifen-1", "shape": {"type": "rect", "x": 1.0, "y": 0.45, "w": 0.1, "h": 0.6}},
+    {"id": "streifen-2", "shape": {"type": "rect", "x": 1.2, "y": 0.45, "w": 0.1, "h": 0.6}},
+    {"id": "streifen-3", "shape": {"type": "rect", "x": 1.4, "y": 0.45, "w": 0.1, "h": 0.6}},
+    {"id": "fleck", "color": "#000000", "shape": {"type": "circle", "cx": 1.25, "cy": 0.75, "r": 0.08}}
+  ]
+}

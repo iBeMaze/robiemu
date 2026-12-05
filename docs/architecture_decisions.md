@@ -17,7 +17,7 @@
 | ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
 | ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005) |
 | ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
-| ADR-11 | Kollision mit Kreis als Robi-Footprint | vorgeschlagen |
+| ADR-11 | Kollision mit Kreis als Robi-Footprint | Verhalten festgelegt (Prompt 013); Kreis-Footprint vorgeschlagen |
 | ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
 | ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
@@ -163,6 +163,11 @@
   Sensor-Montagepunkte (Position, Richtung, Typ), Kennlinien und Vorzeichen.
   Der Code ist generisch. Das Default-Profil ist **Robi V4.1 mit 10 Sensoren**
   (festgelegt in Prompt 005). Ein 16-Sensor-Profil wird vorerst nicht umgesetzt.
+  Ergänzung (Prompt 013): Das Profil enthält auch das **Vorzeichen des
+  Drehsinns** von `turn` (vorläufig Uhrzeigersinn, MOT-13) sowie alle
+  Abmessungen und Geschwindigkeiten (MOT-12). Werte, die nur auf Annahmen
+  beruhen, werden im Profil als solche dokumentiert (Kommentar mit Begründung
+  und Verweis auf PAR-xx).
 - **Begründung:** Das Design hängt so nicht von den offenen Antworten ab.
   Eine spätere Klärung ändert nur Daten, nicht die Architektur.
 - **Konsequenzen:** Auch die Anzahl der Werte in `getDistSensorValues` ergibt
@@ -180,9 +185,15 @@
 ## ADR-11 – Kollision mit Kreis als Robi-Footprint
 
 - **Kontext:** OQ-09 (Kollisionsverhalten) und W-07 (Form) sind offen.
-- **Entscheidung (Vorschlag):** Für die Kollision wird der Robi als Kreis
-  angenähert (Umkreis). Eine Bewegung, die zu einer Überschneidung führen
-  würde, wird nicht ausgeführt (der Robi bleibt stehen).
+- **Entscheidung:**
+  - **Verhalten (festgelegt, Prompt 013, ENV-07):** Ein Bewegungsschritt, der
+    zu einer Überlappung führen würde, wird nicht ausgeführt; die Pose bleibt.
+    Die **Motor-Sollwerte bleiben erhalten**. Bewegungen, die nicht in die
+    Überlappung führen (Rückwärtsfahren, Wegdrehen), werden weiterhin
+    ausgeführt.
+  - **Footprint (Vorschlag):** Für die Kollision wird der Robi als Kreis
+    angenähert (Umkreis). Damit ist Drehen an Ort immer möglich, weil der
+    Kreis seine Fläche dabei nicht ändert.
 - **Begründung:** KISS. Kreis-gegen-Form-Tests sind einfach und robust, und
   in jedem Winkel gibt es ein Verhalten ohne Verklemmen.
 - **Alternativen:** Polygon-Kollision mit Gleiten (genauer, aufwändiger).

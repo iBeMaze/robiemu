@@ -52,18 +52,22 @@ RobiEmu
 │   │   ├── ƒ Strahl ∩ Kreis: ray_circle_distance(origin, direction, circle) → float | None
 │   │   ├── ƒ Strahl ∩ Form: ray_shape_distance(origin, direction, shape) → float | None
 │   │   ├── ƒ Punkt in Form: point_in_circle, point_in_polygon, contains(shape, point)
-│   │   └── ƒ Kreis ∩ Form: circle_intersects(shape, center, radius) (Berührung ≠ Kollision)
+│   │   ├── ƒ Kreis ∩ Form: circle_intersects(shape, center, radius) (Berührung ≠ Kollision)
+│   │   ├── ƒ Validierung (M2, F-17): Vec2.is_finite, segments_intersect, is_simple_polygon
+│   │   └── ƒ Transformation (M2): shape_center, translate_shape, rotate_shape
 │   │
-│   ├── 1.2 Umgebung (environment)                               → ENV-01..07
-│   │   ├── 1.2.1 Formen: Circle, Polygon, Rect (→ Polygon)
+│   ├── 1.2 Umgebung (environment) ✅ M2                          → ENV-01..07
+│   │   ├── 1.2.1 Formen: aus 1.1 (Circle, Polygon; rect → Polygon), Transformationen in geometry
 │   │   ├── 1.2.2 Hindernis: Obstacle(id, shape, color=lila)
-│   │   ├── 1.2.3 Bodenmarkierung: FloorMarking(id, shape, color, z-Reihenfolge)
-│   │   ├── 1.2.4 Spielfeld: Arena(width, height) → Randwände als Hindernisse
-│   │   ├── 1.2.5 Szene: Scene(arena, obstacles, markings, robot_start)
-│   │   │   ├── ƒ floor_color_at(scene, point)
-│   │   │   ├── ƒ obstacle_edges / obstacle_shapes (für Raycasts)
-│   │   │   └── ƒ move / rotate / remove object (by id)
-│   │   └── 1.2.6 Szenen-Persistenz (scene_io): ƒ scene_from_dict / scene_to_dict  → ENV-09 (O)
+│   │   ├── 1.2.3 Bodenmarkierung: FloorMarking(id, shape, color=grün); Listenreihenfolge = Stapel
+│   │   ├── 1.2.4 Spielfeld: Arena(width, height, walls) → ƒ wall_shapes()  ⚑ OQ-09 (konfigurierbar)
+│   │   ├── 1.2.5 Szene: Scene(name, arena, robot_start, obstacles, markings, floor_color)
+│   │   │   ├── ƒ is_hex_color, Validierung in Scene.__post_init__ (IDs, Farben, Startpose)
+│   │   │   ├── ƒ floor_color_at(scene, point) – oberste Markierung
+│   │   │   ├── ƒ obstacle_shapes(scene) – Hindernisse + Wände, ohne Markierungen
+│   │   │   ├── ƒ find_object / move_object / rotate_object / remove_object (by id, neue Szene)
+│   │   │   └── ƒ example_scene()
+│   │   └── 1.2.6 Szenen-Persistenz (scene_io): ƒ scene_to_dict / scene_from_dict, SceneFormatError  → ENV-09 (O)
 │   │
 │   ├── 1.3 Roboter (robot)                                      → MOT-01, SEN-03, LED-01, ENC-01
 │   │   ├── 1.3.1 RobotProfile (Daten): Masse, Radabstand, Raddurchmesser,

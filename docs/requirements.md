@@ -5,6 +5,9 @@
 > Performance-Abnahmekriterien (NFR-02, NFR-03, NFR-10, NFR-11).
 > Prompt 006: Sensorsemantik (SEN-06…08), physikalische Parameter getrennt
 > ausgewiesen (§7, PAR-xx), Zeilenlänge (COM-14).
+> Prompt 013: Entscheide für M3/M4 zu Drehsinn (MOT-13), Parametern (MOT-12),
+> Bewegungsverhalten (MOT-06, MOT-08), Kollision (ENV-07) und Encodern (ENC-01/02);
+> Abgrenzung bestätigt/zu validieren in §7.1.
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -74,13 +77,14 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | MOT-03 | E | `turn(speed)`: Die Räder drehen gleich schnell in entgegengesetzte Richtungen, der Robi dreht an Ort. | DOC4 §2.1.1, §3.2 | W-06 |
 | MOT-04 | E | `setLeftDriveSpeed(speed)` / `setRightDriveSpeed(speed)` setzen das jeweilige Rad unabhängig. Unterschiedliche Geschwindigkeiten ergeben Kurven. | DOC4 §2.1.1, §3.2 | |
 | MOT-05 | E | `stop()` stoppt beide Motoren. | DOC4 §3.2 | |
-| MOT-06 | E | Gültiger Geschwindigkeitsbereich: `[-100 .. +100]`. | DOC4 §3.2 | OQ-07 |
+| MOT-06 | E | Gültiger Geschwindigkeitsbereich: `[-100 .. +100]`. Werte ausserhalb werden auf diesen Bereich **begrenzt**. | DOC4 §3.2, Entscheid Prompt 013 (OQ-07) | – |
 | MOT-07 | A | Positive Radgeschwindigkeit bewegt das Rad vorwärts (z. B. L −5 / R +10 = Linkskurve). | DOC4 Kante folgen, RP | |
-| MOT-08 | A | Die Geschwindigkeit ist geregelt, also unabhängig von der Last konstant. Eine Motorphysik (Drehmoment, Last) ist nicht nötig. | DOC4 §2.1.1 | |
+| MOT-08 | E | Motor-Sollwerte werden **unmittelbar** übernommen: keine Beschleunigungsrampe, keine elektrische Motorphysik (Drehmoment, Last). Die Geschwindigkeit ist geregelt (lastunabhängig). | DOC4 §2.1.1, Entscheid Prompt 013 (OQ-07) | – |
 | MOT-09 | A | Der Robi bewegt sich kinematisch korrekt für einen Differentialantrieb: Position und Orientierung ergeben sich aus beiden Radgeschwindigkeiten. | MOT-01..05 | |
 | MOT-10 | A | Ein Motorbefehl wirkt, bis ein neuer Motorbefehl kommt (Zustand bleibt erhalten). | RP/NBA (Befehl einmal senden, dann warten) | |
-| MOT-11 | A | Geschwindigkeits- und Drehraten-Skalierung ist so kalibriert, dass Zeitangaben der Programme plausible Bewegungen ergeben (z. B. `turn(100)` 1200 ms ≈ 90°). | RP `einparken`, NBA | OQ-06 |
-| MOT-12 | A | Physikalische Parameter (Radabstand, Maximalgeschwindigkeit usw.) sind konfigurierbar. | fehlende Angaben | OQ-06 |
+| MOT-11 | A | Geschwindigkeits- und Drehraten-Skalierung ist so kalibriert, dass Zeitangaben der Programme plausible Bewegungen ergeben. **Vorläufige Kalibrierung:** `turn(50)` während 2250 ms ≈ 90° (NBA `einparken`) ergibt bei linearer Skalierung ω_max ≈ 1.396 rad/s (80 °/s) bei `turn(100)`. | NBA `einparken`, Entscheid Prompt 013 | PAR-07 |
+| MOT-12 | E | **Sämtliche** physikalischen Parameter sind konfigurierbar (`RobotProfile`): Abmessungen, Radabstand, Raddurchmesser, maximale Radgeschwindigkeit, Sensorpositionen. Vorläufige Werte sind als Annahmen gekennzeichnet und begründet. | Entscheid Prompt 013 (OQ-06) | PAR-06, PAR-07 |
+| MOT-13 | E | `turn(+speed)` dreht den Robi **vorläufig im Uhrzeigersinn** (von oben gesehen). Der Drehsinn der RobiAPI ist unabhängig vom mathematischen Koordinatensystem des Models (ADR-15); die Umrechnung erfolgt in `model.robot`. Das Vorzeichen ist im `RobotProfile` konfigurierbar. | RP `drehGeschwindigkeit`, Entscheid Prompt 013 (W-06) | PAR-09 |
 
 ### 3.3 Sensoren (SEN)
 
@@ -110,8 +114,8 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
-| ENC-01 | O | Je Rad einen Encoder simulieren, der pro Umdrehung um 528 Schritte zählt (vorwärts +, rückwärts −). | DOC4 §2.1.1 | OQ-10 |
-| ENC-02 | O | Encoder-Stände in der GUI anzeigen. Keine Abfrage über das Protokoll, weil es in der API keinen Befehl dafür gibt. | API, DOC4 | OQ-10 |
+| ENC-01 | E | Je Rad einen Encoder simulieren. Auflösung gemäss V4.1-Referenz: **528 Schritte pro Umdrehung**. Vorzeichen entsprechend der tatsächlichen Radbewegung (vorwärts +, rückwärts −). | DOC4 §2.1.1, Entscheid Prompt 013 (OQ-10) | – |
+| ENC-02 | E | Encoder-Stände später in der View anzeigen (M11). Keine Abfrage über das Protokoll, weil es in der API keinen Befehl dafür gibt. | API, DOC4, Entscheid Prompt 013 (OQ-10) | – |
 
 ### 3.6 TCP-Kommunikationsprotokoll (COM)
 
@@ -152,7 +156,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ENV-04 | A | Hindernisse sind für die Distanzsensoren sichtbar, Bodenmarkierungen für die Bodensensoren. | SEN-05, SEN-08 | |
 | ENV-05 | A | Es gibt Szenen bzw. Aufbauten für die Aufgaben der Programme aus OQ-01, z. B. Wand bzw. Spielfeldrand, Garage, Hell-Dunkel-Kante, Streifenmuster, Hindernis. | RP, NBA, DOC4 §6 | OQ-19 |
 | ENV-06 | A | Hindernisse können während eines laufenden Programms entfernt oder verschoben werden („wartet, bis jemand das Hindernis entfernt“). | DOC4 §6.4, `fahrenUndVorHindernisWarten` | OQ-20 |
-| ENV-07 | A | Der Robi kann nicht durch Hindernisse hindurchfahren. | Realitätsnähe | OQ-09 |
+| ENV-07 | E | Der Robi kann nicht durch Hindernisse und Wände hindurchfahren: Bei einer Kollision wird die **Bewegung blockiert**, die **Motor-Sollwerte bleiben erhalten**. Bewegungen, die aus der Kollision herausführen (Rückwärtsfahren, Wegdrehen), bleiben möglich. Umsetzung in M4. | Entscheid Prompt 013 (OQ-09) | ADR-11 |
 | ENV-08 | A | Die Simulation läuft in Echtzeit (1 s simuliert = 1 s Wanduhr), weil die Programme Wanduhr-Timer verwenden. | SU, RP/NBA `time.time_ns()` | NFR-03 |
 | ENV-09 | O | Szenen speichern und laden. | RobiSim3D (DOC4 §2.2.2) | OQ-19 |
 
@@ -225,9 +229,22 @@ als **unvalidiert** gekennzeichnet sind.
 | PAR-03 | Strahlmodell (Strahl oder Kegel), Rauschen | – | offen (Vorschlag: idealer Strahl, kein Rauschen) | OQ-04 |
 | PAR-04 | Konkrete Bodenwerte für Weiss, Schwarz, Grün; Kennlinie Helligkeit → Wert | hell < 400, dunkel und grün ≥ 400 (SEN-07, SEN-08) | offen, zu validieren | OQ-05, OQ-16 |
 | PAR-05 | Messfläche und Position der Bodensensoren | Positionen gemäss DOC4 S. 5 (vorne links/rechts) | offen (Vorschlag: Punktmessung) | OQ-05, OQ-06 |
-| PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Sensorpositionen | Form Robi V4.1 (W-07) | offen, zu validieren | OQ-06, OQ-16 |
-| PAR-07 | Geschwindigkeit bei `speed = 100` (m/s), Drehrate | plausibel zu den Zeitangaben der Programme (MOT-11) | offen, zu kalibrieren | OQ-06, OQ-16 |
-| PAR-08 | Beschleunigung bzw. Rampen | – | offen (Vorschlag: sofortige Änderung) | OQ-07 |
+| PAR-06 | Abmessungen, Radabstand, Raddurchmesser, Sensorpositionen | Form Robi V4.1 (W-07); konfigurierbar (MOT-12) | **Annahme**: vorläufige Werte werden in M3 gekennzeichnet und begründet; zu validieren | OQ-06, OQ-16 |
+| PAR-07 | Drehrate und Geschwindigkeit bei `speed = 100` | plausibel zu den Zeitangaben der Programme (MOT-11) | **Annahme, vorläufig kalibriert:** ω_max ≈ 1.396 rad/s (Annahme: 90° bei NBA `einparken`). Plausibilität: RP `einparken` (`turn(100)` 1200 ms ≈ 90°) ergibt 1.309 rad/s (−6 %), NBA `achtFahren` (L100/R30, 15.1 s je Vollkreis) ergibt 1.189 rad/s (−15 %). Die Lineargeschwindigkeit folgt aus v_max = ω_max·b/2 und hängt vom Radabstand b ab (PAR-06). Zu validieren. | OQ-06, OQ-16 |
+| PAR-08 | ~~Beschleunigung bzw. Rampen~~ | – | **entfällt**: festgelegt als sofortige Übernahme (MOT-08, Prompt 013) | OQ-07 |
+| PAR-09 | Tatsächlicher Drehsinn von `turn(+)` beim realen Robi bzw. in RobiSim3D | konfigurierbares Vorzeichen (MOT-13) | **Annahme**: vorläufig Uhrzeigersinn; zu validieren | W-06, OQ-16 |
+
+### 7.1 Abgrenzung: bestätigte Designentscheidungen und zu validierende Annahmen (Stand Prompt 013)
+
+| Bestätigte Designentscheidung (gilt, unabhängig von Messungen) | Zu validierende physikalische Annahme (Zahlenwert) |
+|---|---|
+| Drehsinn ist im Profil konfigurierbar, Standard vorläufig Uhrzeigersinn (MOT-13) | tatsächlicher Drehsinn des realen Robi (PAR-09) |
+| Alle Abmessungen und Geschwindigkeiten sind konfigurierbar (MOT-12) | konkrete Werte für Abmessungen, Radabstand, Raddurchmesser (PAR-06) |
+| Kalibrierung über die Zeitangaben der Programme (MOT-11) | ω_max ≈ 1.396 rad/s und v_max (PAR-07) |
+| Sollwerte sofort, keine Rampe, Begrenzung auf [-100, 100] (MOT-06, MOT-08) | – |
+| Kollision: Bewegung blockieren, Sollwerte bleiben, Herausbewegen möglich (ENV-07) | Robi-Footprint als Kreis (ADR-11, Vorschlag) |
+| Encoder simulieren, 528 Schritte/Umdrehung, Vorzeichen = Radbewegung (ENC-01) | – (Auflösung aus DOC4) |
+| Sensorsemantik (SEN-06…08) | Sensor-Zahlenwerte und Kennlinien (PAR-01…05) |
 
 ## 8. Annahmen (zu bestätigen)
 
@@ -241,7 +258,7 @@ Klärung der offenen Fragen.
 | ANN-03 | „Vorwärts“ zeigt zur Seite mit den Sensoren 2/3 (Stützrad-Seite). | DOC4 S. 5 (Pfeile) | |
 | ANN-04 | Distanzwerte in mm, kein Rauschen. Semantik **bestätigt (Prompt 006)** → SEN-06; Einheit und Rauschen weiterhin offen → PAR-01, PAR-03 | DOC4 „auf ein paar Millimeter genau“ | OQ-04 |
 | ANN-05 | ~~Boden: hell → kleiner Wert, dunkel bzw. grün → grosser Wert, Schwelle 400.~~ **Bestätigt (Prompt 006)** → SEN-07, SEN-08 | NBA | W-03, OQ-05 |
-| ANN-06 | `turn(+)` dreht im Uhrzeigersinn. | RP `drehGeschwindigkeit` | W-06 |
+| ANN-06 | ~~`turn(+)` dreht im Uhrzeigersinn.~~ **Vorläufig bestätigt (Prompt 013)** → MOT-13; Validierung offen → PAR-09 | RP `drehGeschwindigkeit` | W-06 |
 | ANN-07 | 2D-Draufsicht, ein Robi, Standard-Port 3000. | AUF Screenshot, NBA (`localhost:3000`) | OQ-03, OQ-08, OQ-17 |
 
 ## 9. Fehlende Informationen (Zusammenfassung)

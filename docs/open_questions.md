@@ -84,7 +84,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
 - **Frage:** Welche Richtung hat `turn` mit positivem Wert beim realen Robi
   bzw. in RobiSim3D?
 - **Vorschlag:** `turn(+)` = im Uhrzeigersinn (rechts), gemäss Musterlösung RP.
-- Status: offen
+- Status: **teilweise geklärt (Prompt 013)**: `turn(+)` dreht vorläufig im Uhrzeigersinn. Der Drehsinn der RobiAPI ist unabhängig vom mathematischen Koordinatensystem; das Vorzeichen bleibt im `RobotProfile` konfigurierbar (MOT-13). Die tatsächliche Drehrichtung muss noch validiert werden (PAR-09, OQ-16).
 
 ### W-07 – Form und Abmessungen des Roboters
 
@@ -157,15 +157,27 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   *Vorschlag:* Die Werte schätzen und aus den Zeitangaben der Programme
   kalibrieren (z. B. `turn(100)` 1200 ms ≈ 90°, siehe robi_api.md §5).
   Alle Werte konfigurierbar machen.
+  Status: **teilweise geklärt (Prompt 013)**. Alle Parameter sind konfigurierbar
+  (MOT-12). Vorläufige Werte werden als Annahmen gekennzeichnet und begründet
+  (PAR-06). Vorläufige Kalibrierung aus NBA `einparken`: ω_max ≈ 1.396 rad/s
+  (MOT-11, PAR-07). Die Zahlenwerte bleiben zu validieren (OQ-16).
 - **OQ-07 – Dynamik:** Ändert sich die Geschwindigkeit sofort oder mit
   Beschleunigungsrampe? Was passiert bei Werten ausserhalb von [-100, 100]
   (begrenzen oder ignorieren)?
   *Vorschlag:* Sofortige Änderung, Werte auf [-100, 100] begrenzen.
+  Status: **geklärt (Prompt 013)**: Sollwerte werden unmittelbar übernommen,
+  keine Rampe, keine elektrische Motorphysik, Begrenzung auf [-100, 100]
+  (MOT-06, MOT-08).
 - **OQ-09 – Kollisionen:** Was passiert, wenn der Robi ein Hindernis oder eine
   Wand berührt (anhalten, abgleiten, Hindernis schieben)? Gibt es eine
   Spielfeldbegrenzung?
   *Vorschlag:* Der Robi wird blockiert und kann nicht in Hindernisse
   eindringen. Das Spielfeld ist von Wänden umgeben.
+  Stand M2: Randwände sind pro Szene konfigurierbar (`arena.walls`, Standard
+  `true`).
+  Status: **geklärt (Prompt 013)**: Bei einer Kollision wird die Bewegung
+  blockiert, die Motor-Sollwerte bleiben erhalten. Rückwärtsfahren und
+  Wegdrehen bleiben möglich (ENV-07). Umsetzung in M4.
 
 ### Kommunikation
 
@@ -194,6 +206,9 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Encoder trotzdem simuliert und in der GUI angezeigt werden (528
   Schritte/Umdrehung)?
   *Vorschlag:* Simulieren und anzeigen, kein Protokollbefehl.
+  Status: **geklärt (Prompt 013)**: Encoder werden simuliert und später in
+  der View angezeigt. Auflösung gemäss V4.1 (528 Schritte/Umdrehung),
+  Vorzeichen gemäss tatsächlicher Radbewegung (ENC-01, ENC-02).
 - **OQ-11 – LEDs:** Sollen die Pattern-LEDs (4×3) und Status-LEDs (Battery,
   Wifi, Client) in der GUI dargestellt werden? Welche Farben stehen hinter
   `setPatternLEDColor(r, c, color)`?

@@ -136,7 +136,7 @@ class Simulation:
 
     # Szene (nur Web)
     def move_object(self, object_id: str, x: float, y: float) -> None: ...      # m
-    def rotate_object(self, object_id: str, heading: float) -> None: ...        # rad
+    def rotate_object(self, object_id: str, angle: float) -> None: ...          # rad, relativ (M2)
     def remove_object(self, object_id: str) -> None: ...
     def load_scene(self, scene: Scene) -> None: ...
     def reset(self) -> None: ...
@@ -346,7 +346,7 @@ def split_lines(
 |--------|--------|---------|
 | `command` | `name` (`drive`/`turn`/`setLeftDriveSpeed`/`setRightDriveSpeed`/`stop`/`setPatternLED`), `args` | gleiche Befehlsschicht wie TCP ⚑ OQ-25 |
 | `move_object` | `id`, `x`, `y` (m, Model-Koordinaten) | Objekt oder Robi (`id: "robot"`) verschieben |
-| `rotate_object` | `id`, `heading` (rad) | drehen |
+| `rotate_object` | `id`, `angle` (rad, relativ, um den Formmittelpunkt) | drehen |
 | `remove_object` | `id` | Hindernis bzw. Markierung entfernen |
 | `set_paused` | `paused` | Simulation anhalten/fortsetzen (z. B. beim Ziehen des Robi) |
 | `reset` | – | Startzustand der Szene |
@@ -357,15 +357,31 @@ beantwortet. Die Verbindung bleibt bestehen.
 
 ### 3.4 Szenen-Format (Datei, `scenes/*.json`)
 
+Umgesetzt in M2 (`model/scene_io.py`, Regeln im Modul-Docstring):
+
 ```json
 {
   "name": "kante_folgen",
-  "arena": {"width": 2.0, "height": 1.5},
+  "arena": {"width": 2.0, "height": 1.5, "walls": true},
   "robot_start": {"x": 0.3, "y": 0.75, "heading": 0.0},
+  "floor_color": "#ffffff",
   "markings":  [{"id": "dunkel", "shape": {"type": "rect", "x": 1.0, "y": 0.0, "w": 1.0, "h": 1.5}, "color": "#2ecc71"}],
-  "obstacles": [{"id": "wand", "shape": {"type": "rect", "x": 0.0, "y": 0.0, "w": 2.0, "h": 0.02}, "color": "#9b59b6"}]
+  "obstacles": [{"id": "zylinder", "shape": {"type": "circle", "cx": 0.5, "cy": 0.5, "r": 0.1}}]
 }
 ```
+
+- Das Spielfeld belegt [0, width] × [0, height]. Bei `walls: true`
+  (Standard, Vorschlag zu OQ-09) liegen 4 Randwände ausserhalb des Felds.
+- Formen: `circle` (`cx`, `cy`, `r`), `polygon` (`points`), `rect` (`x`, `y`,
+  `w`, `h`; nur als Eingabe, wird zu `polygon` normalisiert).
+- Optional mit Standardwert: `walls` (true), `floor_color` (weiss), `color`
+  (Hindernis lila, Markierung grün), `obstacles`/`markings` (leer).
+- Die Reihenfolge von `markings` ist die Stapelreihenfolge: Die letzte liegt
+  oben und bestimmt die Bodenfarbe.
+- IDs sind eindeutig über Hindernisse und Markierungen; `robot` ist
+  reserviert.
+- Unbekannte Felder, nicht endliche Zahlen, ungültige Farben und ungültige
+  Formen (F-17) werden mit Pfadangabe abgelehnt (`SceneFormatError`).
 
 ## 4. Nebenläufigkeit und Zeit
 
@@ -473,9 +489,9 @@ robiemu/
 | ~~W-01~~, W-07, OQ-06 Robotermodell | `model/profiles.py` (`RobotProfile`) | **Robi V4.1, 10 Sensoren (festgelegt, Prompt 005)**; Abmessungen offen |
 | ~~W-02~~, OQ-04 Distanzkennlinie | `RobotProfile.distance_characteristic` | Semantik festgelegt (klein = nah, SEN-06); Werte konfigurierbar (PAR-01…03) |
 | ~~W-03~~, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` | Semantik festgelegt (< 400 hell, ≥ 400 dunkel, Grün dunkel, SEN-07/08); Werte konfigurierbar (PAR-04/05) |
-| W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` |
-| OQ-07 Begrenzung | `robot.clamp_speed` | auf [-100, 100] begrenzen |
+| W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` (vorläufig festgelegt, Prompt 013; Validierung PAR-09) |
+| ~~OQ-07~~ Begrenzung, Dynamik | `robot.clamp_speed` | **festgelegt (Prompt 013):** begrenzen, Sollwerte sofort, keine Rampe |
 | OQ-08 Port | `config.tcp_port` | 3000 |
-| OQ-09 Kollision | `collision.resolve_motion` | blockieren |
+| ~~OQ-09~~ Kollision | `collision.resolve_motion` | **festgelegt (Prompt 013):** blockieren, Sollwerte bleiben, Herausbewegen möglich (M4) |
 | OQ-14/15 Sitzung | `config` + `tcp.server` | zweite Verbindung abweisen, Timeout 60 s, stop beim Trennen |
 | OQ-25 manuell vs. TCP | `web.app` | manuelle Fahrbefehle gesperrt, solange TCP verbunden |

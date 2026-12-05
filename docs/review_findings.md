@@ -431,3 +431,16 @@ mindestens ein ausführbares Beispiel (`doctest.DocTestParser`). Gegenproben:
 `test_doctest_rule_requires_real_example`. F-13, F-14 und F-15 sind offen und
 ihren Meilensteinen zugeordnet.
 
+---
+
+## Drittes Review (M1, Commit `7433baa`, Prompt 011)
+
+M1 wurde unabhängig geprüft und freigegeben. Die drei Findings wurden vor der
+Übernahme am Code geprüft und im Rahmen von M2 behoben.
+
+| ID | Finding | Prüfung (Prompt 011) | Bewertung | Korrektur | Status |
+|----|---------|----------------------|-----------|-----------|--------|
+| F-16 | `ray_circle_distance()` kann wegen der EPS-Toleranz leicht negativ werden | Ursprung `1 + EPS/2` ausserhalb, Strahl weg vom Kreis → `-5.0e-10` | **zutreffend** | Rückgabe `max(far, 0.0)` (Austrittszweig); Doctest, Regressionstest und Eigenschaftstest (2000 Ursprünge im Toleranzband um den Rand) | **behoben** |
+| F-17 | Unendliche Radien, NaN-Koordinaten und selbstüberschneidende Polygone werden nicht abgefangen | `Circle` mit Radius `inf` bzw. NaN-Mittelpunkt, Polygone mit NaN-/inf-Ecke, doppelter Ecke oder Selbstüberschneidung bei Fläche ≠ 0: alle **akzeptiert**. Die „Fliege“ wurde nur zufällig über Fläche 0 abgelehnt (mit irreführender Meldung „kollinear“). | **zutreffend** | Validierung in den Konstruktoren (eine Quelle für alle Nutzer): `Circle` mit endlichem Radius und Mittelpunkt; `Polygon` mit endlichen, verschiedenen Ecken, Fläche ≠ 0 und `is_simple_polygon` (neu: `segments_intersect`). `scene_io` prüft zusätzlich alle Zahlen (endlich, kein `bool`) und meldet Geometriefehler mit Pfad. | **behoben** |
+| F-18 | Der Eigenschaftstest für Strahl–Strecke kann Schnitte zwischen Abtastpunkten übersehen | Mutation „Treffer mit u > 0.5 verwerfen“: Der Test schlug **nur** wegen der Abdeckungsbedingung fehl (`assert 174 > 200`). Die Abtastprüfung selbst erkannte keinen verschluckten Treffer, weil sie einen Abtastpunkt bis 1e-12 genau auf dem Strahl verlangt. | **zutreffend** | Ersetzt durch eine analytische Kontrollrechnung (vorzeichenbehaftete Abstände der Endpunkte zur Strahlgeraden, unabhängig von der Implementierung formuliert). Sie vergleicht Treffer, Nicht-Treffer und Distanz. Gegenprobe: Die Mutationen `u > 0.8`, `u > 1.2` und `t < 0.1` werden jetzt erkannt. | **behoben** |
+

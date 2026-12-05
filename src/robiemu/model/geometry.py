@@ -16,6 +16,9 @@ Festgelegte Semantik der Grenzfälle:
   Austrittspunkt; liegt er auf dem Rand, ist die Distanz 0.
 * :func:`circle_intersects` verlangt eine echte Überlappung; reine Berührung
   ist keine Kollision.
+* Formen werden beim Erzeugen validiert (F-17): Koordinaten und Radien sind
+  endlich, Polygone sind einfach (keine Selbstüberschneidung, keine doppelten
+  Ecken) und haben eine Fläche.
 """
 
 from __future__ import annotations
@@ -138,6 +141,16 @@ class Vec2:
         """
         return Vec2(round(self.x, ndigits) + 0.0, round(self.y, ndigits) + 0.0)
 
+    def is_finite(self) -> bool:
+        """Prüft, ob beide Komponenten endlich sind (kein ``nan``, kein ``inf``).
+
+        >>> Vec2(1.0, -2.0).is_finite()
+        True
+        >>> Vec2(float("nan"), 0.0).is_finite(), Vec2(0.0, float("inf")).is_finite()
+        (False, False)
+        """
+        return math.isfinite(self.x) and math.isfinite(self.y)
+
 
 def unit_vector(angle: float) -> Vec2:
     """Einheitsvektor in Richtung ``angle`` (rad).
@@ -224,15 +237,27 @@ class Circle:
     radius: float
 
     def __post_init__(self) -> None:
-        """Prüft den Radius (auch ``nan`` ist ungültig).
+        """Verlangt einen endlichen Mittelpunkt und einen endlichen Radius > 0 (F-17).
 
         >>> Circle(Vec2(0.0, 0.0), float("nan"))
         Traceback (most recent call last):
         ...
         ValueError: Radius muss positiv sein: nan
+        >>> Circle(Vec2(0.0, 0.0), float("inf"))
+        Traceback (most recent call last):
+        ...
+        ValueError: Radius muss endlich sein: inf
+        >>> Circle(Vec2(float("nan"), 0.0), 1.0)
+        Traceback (most recent call last):
+        ...
+        ValueError: Mittelpunkt muss endlich sein: Vec2(x=nan, y=0.0)
         """
         if not self.radius > 0:
             raise ValueError(f"Radius muss positiv sein: {self.radius}")
+        if not math.isfinite(self.radius):
+            raise ValueError(f"Radius muss endlich sein: {self.radius}")
+        if not self.center.is_finite():
+            raise ValueError(f"Mittelpunkt muss endlich sein: {self.center}")
 
 
 def signed_area(vertices: tuple[Vec2, ...]) -> float:
@@ -258,21 +283,39 @@ class Polygon:
     vertices: tuple[Vec2, ...]
 
     def __post_init__(self) -> None:
-        """Verlangt mindestens drei Ecken und eine Fläche ungleich null.
+        """Verlangt ≥ 3 endliche, verschiedene Ecken, Fläche ≠ 0 und keine Selbstüberschneidung.
 
         >>> Polygon((Vec2(0.0, 0.0), Vec2(1.0, 0.0)))
         Traceback (most recent call last):
         ...
         ValueError: Polygon braucht mindestens 3 Ecken, erhalten: 2
+        >>> Polygon((Vec2(0.0, 0.0), Vec2(1.0, 0.0), Vec2(float("inf"), 1.0)))
+        Traceback (most recent call last):
+        ...
+        ValueError: Polygon-Ecken müssen endlich sein
+        >>> Polygon((Vec2(0.0, 0.0), Vec2(1.0, 0.0), Vec2(1.0, 0.0), Vec2(0.0, 1.0)))
+        Traceback (most recent call last):
+        ...
+        ValueError: Polygon hat doppelte aufeinanderfolgende Ecken
         >>> Polygon((Vec2(0.0, 0.0), Vec2(1.0, 0.0), Vec2(2.0, 0.0)))
         Traceback (most recent call last):
         ...
-        ValueError: Polygon hat keine Fläche (Ecken kollinear)
+        ValueError: Polygon hat keine Fläche
+        >>> Polygon((Vec2(0, 0), Vec2(2, 0), Vec2(2, 2), Vec2(1, -1), Vec2(0, 2)))
+        Traceback (most recent call last):
+        ...
+        ValueError: Polygon überschneidet sich selbst
         """
         if len(self.vertices) < 3:
             raise ValueError(f"Polygon braucht mindestens 3 Ecken, erhalten: {len(self.vertices)}")
+        if not all(vertex.is_finite() for vertex in self.vertices):
+            raise ValueError("Polygon-Ecken müssen endlich sein")
+        if any((b - a).length() <= EPS for a, b in self.edges()):
+            raise ValueError("Polygon hat doppelte aufeinanderfolgende Ecken")
         if abs(signed_area(self.vertices)) <= EPS:
-            raise ValueError("Polygon hat keine Fläche (Ecken kollinear)")
+            raise ValueError("Polygon hat keine Fläche")
+        if not is_simple_polygon(self.vertices):
+            raise ValueError("Polygon überschneidet sich selbst")
 
     def edges(self) -> list[tuple[Vec2, Vec2]]:
         """Kanten als Punktpaare, inklusive der schliessenden Kante.
@@ -285,6 +328,58 @@ class Polygon:
 
 Shape = Circle | Polygon
 """Formen für Hindernisse und Bodenmarkierungen."""
+
+
+def segments_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool:
+    """Prüft, ob sich die Strecken ``a``–``b`` und ``c``–``d`` schneiden oder berühren.
+
+    >>> segments_intersect(Vec2(0, 0), Vec2(2, 2), Vec2(0, 2), Vec2(2, 0))
+    True
+    >>> segments_intersect(Vec2(0, 0), Vec2(1, 0), Vec2(1, 0), Vec2(1, 1))
+    True
+    >>> segments_intersect(Vec2(0, 0), Vec2(1, 0), Vec2(0, 1), Vec2(1, 1))
+    False
+    >>> segments_intersect(Vec2(0, 0), Vec2(2, 0), Vec2(1, 0), Vec2(3, 0))
+    True
+    >>> segments_intersect(Vec2(0, 0), Vec2(1, 0), Vec2(2, 0), Vec2(3, 0))
+    False
+    """
+    d1, d2 = (b - a).cross(c - a), (b - a).cross(d - a)
+    d3, d4 = (d - c).cross(a - c), (d - c).cross(b - c)
+    if ((d1 > EPS and d2 < -EPS) or (d1 < -EPS and d2 > EPS)) and (
+        (d3 > EPS and d4 < -EPS) or (d3 < -EPS and d4 > EPS)
+    ):
+        return True
+    return any(
+        point_segment_distance(p, s, e) <= EPS
+        for p, s, e in ((c, a, b), (d, a, b), (a, c, d), (b, c, d))
+    )
+
+
+def is_simple_polygon(vertices: tuple[Vec2, ...]) -> bool:
+    """Prüft, ob sich die Kanten eines geschlossenen Polygonzugs nur an gemeinsamen Ecken treffen.
+
+    >>> is_simple_polygon((Vec2(0, 0), Vec2(1, 0), Vec2(1, 1), Vec2(0, 1)))
+    True
+    >>> is_simple_polygon((Vec2(0, 0), Vec2(1, 1), Vec2(1, 0), Vec2(0, 1)))
+    False
+    >>> is_simple_polygon((Vec2(0, 0), Vec2(2, 0), Vec2(1, 0), Vec2(1, 1)))
+    False
+    """
+    n = len(vertices)
+    edges = [(vertices[i], vertices[(i + 1) % n]) for i in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            (a, b), (c, d) = edges[i], edges[j]
+            if j == i + 1:  # Nachbarn: gemeinsame Ecke b == c
+                overlap = point_segment_distance(d, a, b) <= EPS or point_segment_distance(a, c, d) <= EPS
+            elif i == 0 and j == n - 1:  # Nachbarn: gemeinsame Ecke a == d
+                overlap = point_segment_distance(c, a, b) <= EPS or point_segment_distance(b, c, d) <= EPS
+            else:
+                overlap = segments_intersect(a, b, c, d)
+            if overlap:
+                return False
+    return True
 
 
 def rectangle(x: float, y: float, width: float, height: float) -> Polygon:
@@ -396,6 +491,11 @@ def ray_circle_distance(origin: Vec2, direction: Vec2, circle: Circle) -> float 
     1.0
     >>> ray_circle_distance(Vec2(2.0, 0.0), Vec2(-1.0, 0.0), Circle(Vec2(3.0, 0.0), 1.0))
     0.0
+
+    Ursprung innerhalb der Toleranz ausserhalb, Strahl weg vom Kreis: nie negativ (F-16):
+
+    >>> ray_circle_distance(Vec2(1.0 + EPS / 2, 0.0), Vec2(1.0, 0.0), Circle(Vec2(0.0, 0.0), 1.0))
+    0.0
     """
     unit = direction.normalized()
     offset = origin - circle.center
@@ -407,7 +507,7 @@ def ray_circle_distance(origin: Vec2, direction: Vec2, circle: Circle) -> float 
     near, far = -half_b - root, -half_b + root
     if far < -EPS:
         return None
-    return max(near, 0.0) if near >= -EPS else far
+    return max(near, 0.0) if near >= -EPS else max(far, 0.0)
 
 
 def ray_shape_distance(origin: Vec2, direction: Vec2, shape: Shape) -> float | None:
@@ -506,3 +606,44 @@ def circle_intersects(shape: Shape, center: Vec2, radius: float) -> bool:
     if point_in_polygon(center, shape):
         return True
     return any(point_segment_distance(center, a, b) < radius - EPS for a, b in shape.edges())
+
+
+def shape_center(shape: Shape) -> Vec2:
+    """Bezugspunkt einer Form: Kreismittelpunkt bzw. Mittelwert der Polygonecken.
+
+    >>> shape_center(Circle(Vec2(1.0, 2.0), 0.5))
+    Vec2(x=1.0, y=2.0)
+    >>> shape_center(rectangle(0.0, 0.0, 2.0, 1.0))
+    Vec2(x=1.0, y=0.5)
+    """
+    if isinstance(shape, Circle):
+        return shape.center
+    count = len(shape.vertices)
+    return Vec2(sum(v.x for v in shape.vertices) / count, sum(v.y for v in shape.vertices) / count)
+
+
+def translate_shape(shape: Shape, offset: Vec2) -> Shape:
+    """Verschiebt eine Form um ``offset``.
+
+    >>> translate_shape(Circle(Vec2(1.0, 2.0), 0.5), Vec2(1.0, -1.0))
+    Circle(center=Vec2(x=2.0, y=1.0), radius=0.5)
+    >>> [(v.x, v.y) for v in translate_shape(rectangle(0.0, 0.0, 1.0, 1.0), Vec2(2.0, 0.0)).vertices]
+    [(2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (2.0, 1.0)]
+    """
+    if isinstance(shape, Circle):
+        return Circle(shape.center + offset, shape.radius)
+    return Polygon(tuple(v + offset for v in shape.vertices))
+
+
+def rotate_shape(shape: Shape, angle: float, pivot: Vec2) -> Shape:
+    """Dreht eine Form um ``angle`` (rad, gegen den Uhrzeigersinn) um den Punkt ``pivot``.
+
+    >>> rotate_shape(Circle(Vec2(1.0, 0.0), 0.5), math.pi / 2, Vec2(0.0, 0.0)).center.rounded()
+    Vec2(x=0.0, y=1.0)
+    >>> square = rectangle(0.0, 0.0, 2.0, 2.0)
+    >>> [v.rounded() for v in rotate_shape(square, math.pi / 2, Vec2(1.0, 1.0)).vertices][0]
+    Vec2(x=2.0, y=0.0)
+    """
+    if isinstance(shape, Circle):
+        return Circle(pivot + (shape.center - pivot).rotated(angle), shape.radius)
+    return Polygon(tuple(pivot + (v - pivot).rotated(angle) for v in shape.vertices))
