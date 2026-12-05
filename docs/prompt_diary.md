@@ -1257,6 +1257,11 @@ Umgebung: Linux x86_64, Python 3.12.16.
 - Projekt-venv: `70 passed, 1 warning in 1.75s`
 - Frische venv: `70 passed in 1.71s`, `No broken requirements found`
 - `--verify`: `OK`
+- **Nachtrag nach Commit und Push:** Commit `eb57c0c` („M0: Projektgerüst
+  und minimaler Webserver“, 33 Dateien, +3041/−279). Vor dem Push: `git fetch`,
+  `origin/main` = `7e9b9b3`, ahead/behind `0 1` (kein Konflikt). Push:
+  `7e9b9b3..eb57c0c  main -> main`; danach `origin/main` = `HEAD` =
+  `eb57c0c`. Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - Die eine Warnung in der Projekt-venv (`opentelemetry._logs` veraltet)
   stammt aus FastAPI. Die Projekt-venv hat fastapi **0.165.1**, die frische
   venv bereits **0.165.2**; dort tritt die Warnung nicht auf. Beide haben
@@ -1278,6 +1283,325 @@ Umgebung: Linux x86_64, Python 3.12.16.
   sind. Die Entwicklungs-venv kann zufällig zusätzliche Pakete enthalten.
 - Auch Erklärungen für Nebenbefunde müssen geprüft werden, bevor sie
   festgehalten werden.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 009 – Review-Findings F-11–F-15, M1 Geometrie
+
+<!-- prompt-meta: {"number": 9, "sha256": "afeffdf3e4f050e13aa5474cab1510a50c660873d4d752bd8c76f61a5e6ad065", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:22:34+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:22:34 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M0 wurde unabhängig überprüft und wird freigegeben.
+
+Dokumentiere folgende zusätzliche Review-Findings in docs/review_findings.md:
+
+- F-11: AST-Doctest-Prüfung berücksichtigt keine Definitionen innerhalb von if- oder try-Blöcken.
+- F-12: Die Prüfung auf >>> garantiert keinen gültigen Doctest.
+- F-13: pendingPings im JavaScript kann bei ausbleibenden Antworten unbegrenzt wachsen.
+- F-14: Keine vollständige Reproduzierbarkeit der installierten Abhängigkeitsversionen.
+- F-15: uvicorn-Worker-Anzahl nicht explizit auf 1 gesetzt.
+
+Diese Findings sind nicht blockierend und sollen bei den entsprechenden Meilensteinen bearbeitet werden.
+
+Beginne jetzt mit der Implementierung von M1 gemäss implementation_plan.md und problem_decomposition.md.
+
+Implementiere das Modul model/geometry.py mit den vorgesehenen geometrischen Grundfunktionen:
+
+- Vektorarithmetik
+- Koordinatentransformationen
+- Strahl-Strecken-Schnitt
+- Strahl-Kreis-Schnitt
+- Punkt-in-Polygon- und Punkt-in-Kreis-Prüfung
+- Kreis-Form-Kollisionsprüfung
+
+Verwende konsequent SI-Einheiten und das mathematische Koordinatensystem gemäss ADR-15.
+
+Stelle vor der Implementierung die Teilprobleme, Funktionssignaturen und vorgesehenen Datenstrukturen kurz vor. Implementiere anschliessend die einzelnen Funktionen bottom-up.
+
+Berücksichtige insbesondere numerische Grenzfälle, parallele Strahlen, Tangenten, Nullvektoren und Punkte auf geometrischen Begrenzungen.
+
+Halte dich an CLAUDE.md:
+- Kleine, verständliche Funktionen.
+- Type Hints und Docstrings.
+- Doctests für sämtliche Funktionen und Methoden der Business-Logik.
+- Keine externen Abhängigkeiten im Model.
+- Keine Änderungen am Webserver, sofern diese für M1 nicht notwendig sind.
+
+Führe nach der Implementierung alle Tests aus und überprüfe die Abnahmekriterien von M1.
+
+Dokumentiere den Prompt, die Umsetzung, tatsächliche Testergebnisse und allfällige Fehler im Prompt-Tagebuch.
+
+Beginne noch nicht mit M2 und erstelle noch keinen Commit.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M0 ist freigegeben. Die Findings F-11 bis F-15 (nicht blockierend) in
+   `review_findings.md` dokumentieren und Meilensteinen zuordnen.
+2. **M1 umsetzen:** `model/geometry.py` mit Vektorarithmetik,
+   Koordinatentransformationen, Strahl-Strecken- und Strahl-Kreis-Schnitt,
+   Punkt-in-Polygon und Punkt-in-Kreis sowie Kreis-Form-Kollision. SI und
+   mathematisches Koordinatensystem (ADR-15). Vorher Teilprobleme, Signaturen
+   und Datenstrukturen vorstellen, dann bottom-up implementieren.
+   Besonders zu beachten: numerische Grenzfälle, parallele Strahlen,
+   Tangenten, Nullvektoren, Punkte auf Begrenzungen.
+3. Tests ausführen, Abnahmekriterien von M1 prüfen. Kein M2, kein Commit,
+   keine unnötigen Änderungen am Webserver.
+
+### Umsetzung durch die KI
+
+**Findings F-11 bis F-15:** Vor der Dokumentation am Code nachgeprüft (alle
+zutreffend):
+- **F-11, F-12:** Mit einem AST-Experiment nachgestellt.
+- **F-13:** Codestelle in `main.js`.
+- **F-14:** Keine Lock-Datei. Beleg aus Prompt 008: fastapi 0.165.1 und 0.165.2
+  in verschiedenen venvs.
+- **F-15:** Experiment `WEB_CONCURRENCY=2 python -m robiemu`: Der Server
+  startet **nicht** (uvicorn-Warnung), obwohl zuvor „RobiEmu läuft auf …“
+  ausgegeben wurde.
+
+Zuordnung:
+- **F-11, F-12 → M1**, sofort umgesetzt, weil M1 das erste Modul ist, das die
+  Doctest-Prüfung absichern muss: Rekursion über alle Anweisungsblöcke,
+  `doctest.DocTestParser` verlangt mindestens ein echtes Beispiel, je ein
+  Gegenprobe-Test.
+- **F-13 → M11, F-14 → M13, F-15 → M10.**
+
+**M1-Entwurf (vor der Implementierung vorgestellt):**
+- Datenstrukturen: `Vec2`, `Pose`, `Circle`, `Polygon` (unveränderliche
+  Dataclasses mit `slots`), `Shape = Circle | Polygon`, Toleranz
+  `EPS = 1e-9`.
+- Festgelegte Semantik:
+  - Nullvektor als Richtung → `ValueError`
+  - Randpunkte gelten als enthalten
+  - Strahl liefert den nächsten Randpunkt in Strahlrichtung; Tangente zählt
+    als Treffer; aus dem Inneren der Austrittspunkt; auf dem Rand 0
+  - paralleler Strahl → `None`, kollinearer Strahl → nächster Punkt der
+    Strecke
+  - Kollision verlangt echte Überlappung (Berührung ≠ Kollision)
+
+**Implementierung bottom-up** (`src/robiemu/model/geometry.py`):
+- `Vec2`-Operationen, `unit_vector`, `normalize_angle`
+- `Pose.to_world`/`to_local`
+- `Circle`/`Polygon` mit Validierung, `signed_area`, `rectangle`
+- `point_segment_distance`
+- `ray_segment_distance` (mit `_collinear_ray_distance`),
+  `ray_circle_distance`, `ray_shape_distance`
+- `point_in_circle`, `point_in_polygon` (Strahlverfahren mit
+  Rand-Vorprüfung), `contains`
+- `circle_intersects`
+
+Importe nur `math` und `dataclasses`.
+
+**Tests** `tests/unit/test_geometry.py`:
+- Grenzfalltabellen: Strecke 11 Fälle, Kreis 9 Fälle, Nullvektor, ungültiger
+  Radius, Randpunkte, Diamant mit Strahl durch eine Ecke, Berührung vs.
+  Überlappung, Winkelgrenzen
+- Eigenschaftstests mit festem Seed gegen unabhängige Kontrollrechnungen
+  (je 2000 Fälle): Transformation hin und zurück, Rotation erhält die Länge
+  und ist zusammensetzbar, Winkelnormierung, Strahl-Strecke gegen Abtastung,
+  Strahl-Kreis-Treffer als erster Randpunkt, konvexes Polygon gegen
+  Halbebenen, Austritt aus einem Rechteck, Kreis-Kollision gegen den Abstand
+
+**Dokumentation:** problem_decomposition 1.1 (tatsächliche Signaturen),
+implementation_plan (M1 ✅), review_findings (F-11 bis F-15 und Status).
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/geometry.py`, `tests/unit/test_geometry.py`
+- Geändert: `tests/architecture/rules.py`,
+  `tests/architecture/test_architecture.py`, `docs/review_findings.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver, Controller, View.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- Architekturtests nach der F-11/F-12-Korrektur: `19 passed`.
+- Geometrie-Doctests und Architektur: `54 passed`. Kontrolle mit
+  `doctest.testmod`: `attempted 79 failed 0` (79 Beispiele in 33 Docstrings
+  ausgeführt).
+- Unit- und Eigenschaftstests, **erster Lauf**: `1 failed, 36 passed`
+  (siehe Fehlerabschnitt). Nach der Korrektur: `38 passed`.
+- **Mutationsprobe** (Fehler einbauen, Tests laufen lassen, Original
+  wiederherstellen):
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | M1 Strecken-Parameterbereich | `1 failed` |
+  | M2 Kreis-Austritt statt -Eintritt | `3 failed` |
+  | M3 Polygon-Kreuzungsrichtung | `38 passed` (äquivalente Mutation, siehe Fehlerabschnitt) |
+  | M3a Ecken doppelt gezählt | `1 failed` |
+  | M3b Randprüfung entfernt | `1 failed` |
+  | M4 Rotationsvorzeichen | `3 failed` |
+  | M5 Berührung als Kollision | `1 failed` |
+
+  Nach jeder Probe wurde das Original wiederhergestellt (`cmp` identisch).
+- **Gesamtlauf:** `146 passed, 1 warning`:
+  - 22 Hook-Doctests, 16 Hook-Tests
+  - 33 Geometrie-Doctests, 38 Geometrie-Unit-Tests
+  - 16 Architekturtests, 5 Doctests in `rules.py`
+  - 8 Integrationstests, 8 Doctests in `config.py` und `messages.py`
+
+  Die Warnung ist die bekannte FastAPI-Warnung aus Prompt 008.
+- `prompt_diary.py --verify` → `OK`.
+- **Abnahme M1** („Doctests für alle Funktionen grün, inklusive Grenzfällen
+  parallel, Strahl im Kreis, Polygon-Rand“): erfüllt. Alle 33 Definitionen
+  haben ausführbare Doctests (Architekturtest), die Grenzfälle sind als
+  Doctests und Unit-Tests abgedeckt.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Falsche Testerwartung der KI:** Für „Strahl startet auf dem Kreisrand
+  und zeigt ins Innere“ erwartete der Unit-Test die Austrittsdistanz 2,0. Die
+  Implementierung lieferte 0,0, und das ist korrekt gemäss der im Modul
+  dokumentierten Semantik („auf dem Rand → 0“). Polygon und ToF-Logik
+  verhalten sich gleich. Korrigiert wurde der **Test**; zusätzlich gibt es
+  einen Fall „aus dem Inneren → Austritt“.
+- **Äquivalente Mutation:** M3 (Kreuzungen links statt rechts zählen) wurde
+  von keinem Test erkannt. Das ist keine Testlücke: Beim Strahlverfahren ist
+  die Parität in beiden Richtungen gleich, das Verhalten ändert sich nicht.
+  Ersetzt durch die echten Mutationen M3a und M3b, beide erkannt.
+
+### Korrekturen und Erkenntnisse
+
+- Bei einem Testfehlschlag erst prüfen, ob Test oder Code der Spezifikation
+  widerspricht. Hier war der Test falsch, die dokumentierte Semantik
+  entschied.
+- Die Mutationsprobe zeigt, dass Tests Fehler wirklich finden. Nicht jede
+  überlebende Mutation ist aber eine Lücke (äquivalente Mutationen).
+- Für geometrischen Code sind Eigenschaftstests gegen unabhängige
+  Kontrollrechnungen (Abtastung, Halbebenen, Abstände) aussagekräftiger als
+  einzelne Beispiele.
+- Eine explizit festgelegte Semantik der Grenzfälle (Modul-Docstring) war die
+  Grundlage, um Test und Code zu beurteilen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 010 – M1-Freigabe: Prüfung, Commit und Push
+
+<!-- prompt-meta: {"number": 10, "sha256": "ec152bf018b0314b5b08b63459b54d0fa351cfaa7036aeeac42ede06e55ab76f", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T14:31:58+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 14:31:58 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M1 wird auf Basis der vorliegenden Testergebnisse vorläufig freigegeben.
+
+Die gewählte Semantik der geometrischen Grenzfälle wird akzeptiert.
+
+Überprüfe vor dem Commit nochmals:
+
+- Alle 146 Tests bestehen.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle temporären Änderungen aus den Mutationsproben wurden vollständig rückgängig gemacht.
+- M1 ist im Implementierungsplan als abgeschlossen markiert.
+- F-11 und F-12 sind als behoben dokumentiert.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M1 geometry model and improve architecture tests
+
+Pushe den Commit auf origin/main.
+
+Beginne noch nicht mit M2. Der Quellcode von M1 wird zuerst unabhängig überprüft.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+M1 vorläufig freigeben (Semantik der Grenzfälle akzeptiert). Vor dem Commit
+prüfen:
+1. 146 Tests bestehen.
+2. Die Integritätsprüfung des Tagebuchs ist erfolgreich.
+3. Die Mutationsproben sind vollständig rückgängig gemacht.
+4. M1 ist im Plan abgeschlossen.
+5. F-11 und F-12 sind als behoben dokumentiert.
+6. Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Danach Commit „feat: implement M1 geometry model and improve architecture
+tests“ und Push auf `origin/main`. Kein M2; der M1-Code wird zuerst
+unabhängig geprüft.
+
+### Umsetzung durch die KI
+
+- **Punkt 3, Mutationen:** Der Vergleich mit dem Backup aus der Probe allein
+  reicht nicht, weil das Backup vor dem zweiten Durchgang neu aus der Datei
+  kopiert wurde. Stattdessen wurde `geometry.py` direkt geprüft:
+  - kein einziges der 7 Mutationsmuster (M1, M2, M3, M3a, M3b, M4, M5)
+    vorhanden
+  - alle 7 zugehörigen Originalzeilen vorhanden
+  - keine Rückstände (`*_orig*`, `*.bak`, `_gegenprobe*`, `*.orig`, `*~`) im
+    Projekt (ohne `.venv` und `references`)
+  - zusätzlich bestehen alle Tests, was mit einer Mutation nicht der Fall wäre
+- **Punkt 4:** `| **M1** ✅ | \`model.geometry\` (Prompt 009)` im Plan.
+- **Punkt 5:** In `review_findings.md` stand „umgesetzt“. Präzisiert zu
+  „**behoben** (umgesetzt und mit Gegenproben getestet, freigegeben in
+  Prompt 010)“.
+- **Punkt 6:** `git add -A --dry-run` ergibt 8 Dateien, vor dem Commit dazu
+  noch dieser Tagebucheintrag:
+  - `geometry.py`, `test_geometry.py`, `rules.py`, `test_architecture.py`
+  - 4 Dokumente
+  - kein verdächtiger Dateiname, `references/` ignoriert
+
+  Enthalten ist auch der noch nicht committete Nachtrag zu Eintrag 008
+  (Commit-Hash `eb57c0c`).
+- Commit mit der vorgegebenen Nachricht, Push nach `origin/main` (siehe
+  Nachtrag).
+
+### Betroffene Dateien
+
+- `docs/review_findings.md` (Status F-11/F-12 präzisiert)
+- `docs/prompt_diary.md` (Eintrag 010)
+- Commit: `src/robiemu/model/geometry.py`, `tests/unit/test_geometry.py`,
+  `tests/architecture/rules.py`, `tests/architecture/test_architecture.py`,
+  `docs/implementation_plan.md`, `docs/problem_decomposition.md`,
+  `docs/review_findings.md`, `docs/prompt_diary.md`
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- `pytest`: `146 passed, 1 warning` (bekannte FastAPI-Warnung, siehe
+  Prompt 008)
+- `--verify`: `OK`
+- Mutationsprüfung: `Mutationsmuster gefunden: keine`,
+  `Originalzeilen vorhanden: 7/7`, Rückstände: keine
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine aufgetreten.
+
+### Korrekturen und Erkenntnisse
+
+- Ein Backup-Vergleich beweist nur Gleichheit mit dem Backup, nicht mit dem
+  Original. Die direkte Suche nach allen Mutationsmustern ist der stärkere
+  Nachweis.
 
 ### Manuelle Verifikation durch den Benutzer
 

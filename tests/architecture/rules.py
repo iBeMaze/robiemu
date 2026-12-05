@@ -6,6 +6,7 @@ Die Regeln arbeiten auf Quelltext (AST) und sind dadurch selbst testbar.
 from __future__ import annotations
 
 import ast
+import doctest
 import sys
 from pathlib import Path
 
@@ -75,26 +76,49 @@ def model_import_violations(source: str, package: str = "robiemu.model") -> list
     return violations
 
 
-def definitions_without_doctest(source: str) -> list[str]:
-    """Liefert Funktionen, Methoden und Klassen ohne ``>>>`` im Docstring.
+_BLOCK_FIELDS = ("body", "orelse", "finalbody", "handlers", "cases")
 
-    Private Definitionen (``_name``) sind eingeschlossen (F-07).
+
+def has_doctest_example(docstring: str | None) -> bool:
+    """Prüft, ob ein Docstring mindestens ein ausführbares Doctest-Beispiel enthält (F-12).
+
+    >>> has_doctest_example(">>> 1 + 1\\n2")
+    True
+    >>> has_doctest_example("Vergleich: a >>> b ist kein Beispiel")
+    False
+    >>> has_doctest_example(None)
+    False
+    """
+    return bool(docstring) and bool(doctest.DocTestParser().get_examples(docstring))
+
+
+def definitions_without_doctest(source: str) -> list[str]:
+    """Liefert Funktionen, Methoden und Klassen ohne ausführbares Doctest-Beispiel.
+
+    Private Definitionen (``_name``) sind eingeschlossen (F-07). Durchsucht
+    werden alle Anweisungsblöcke, auch ``if``, ``try``, ``with`` usw. (F-11).
 
     >>> src = "def a():\\n    '>>> 1'\\ndef _b():\\n    'Text'\\nclass C:\\n    def m(self): pass"
     >>> definitions_without_doctest(src)
     ['_b', 'C', 'C.m']
+    >>> definitions_without_doctest("if True:\\n    def x(): pass\\ntry:\\n    def y(): pass\\nexcept E:\\n    def z(): pass")
+    ['x', 'y', 'z']
     """
-    missing = []
+    missing: list[str] = []
 
-    def visit(nodes: list[ast.stmt], prefix: str) -> None:
-        for node in nodes:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = f"{prefix}{node.name}"
-                if ">>>" not in (ast.get_docstring(node) or ""):
-                    missing.append(name)
-                visit(node.body, f"{name}.")
+    def visit(node: ast.AST, prefix: str) -> None:
+        for field in _BLOCK_FIELDS:
+            children = getattr(node, field, None)
+            for child in children if isinstance(children, list) else []:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    name = f"{prefix}{child.name}"
+                    if not has_doctest_example(ast.get_docstring(child)):
+                        missing.append(name)
+                    visit(child, f"{name}.")
+                else:
+                    visit(child, prefix)
 
-    visit(ast.parse(source).body, "")
+    visit(ast.parse(source), "")
     return missing
 
 

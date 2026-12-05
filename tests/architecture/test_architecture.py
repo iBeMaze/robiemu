@@ -50,6 +50,18 @@ def test_doctest_rule_detects_missing_doctests() -> None:
     assert rules.definitions_without_doctest(source) == ["_helper", "K.m"]
 
 
+def test_doctest_rule_checks_conditional_blocks() -> None:
+    """Gegenprobe F-11: Definitionen in if-/try-Blöcken werden ebenfalls geprüft."""
+    source = "import sys\nif sys.platform:\n    def a(): pass\ntry:\n    def b(): pass\nfinally:\n    def c(): pass\n"
+    assert rules.definitions_without_doctest(source) == ["a", "b", "c"]
+
+
+def test_doctest_rule_requires_real_example() -> None:
+    """Gegenprobe F-12: '>>>' im Fliesstext ist kein Doctest-Beispiel."""
+    source = "def f():\n    'Vergleich: a >>> b'\n"
+    assert rules.definitions_without_doctest(source) == ["f"]
+
+
 def test_exempt_modules_exist() -> None:
     """Die Ausnahmeliste enthält nur existierende Module (keine veralteten Einträge)."""
     for name in rules.DOCTEST_EXEMPT:

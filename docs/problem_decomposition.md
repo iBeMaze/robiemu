@@ -41,13 +41,18 @@ RobiEmu: Bestehende Robi-Steuerprogramme ohne realen Robi testen
 RobiEmu
 │
 ├── 1 Model (robiemu.model)  ─────────────────────────── reines Python, keine Frameworks
-│   ├── 1.1 Geometrie (geometry)                                  → ENV-03, SEN-05
-│   │   ├── ƒ Vektor-Arithmetik: add, sub, scale, length, rotate
-│   │   ├── ƒ Pose transformieren: local_to_world(pose, point)
-│   │   ├── ƒ Strahl ∩ Strecke: ray_segment_distance(origin, dir, a, b)
-│   │   ├── ƒ Strahl ∩ Kreis: ray_circle_distance(origin, dir, center, r)
-│   │   ├── ƒ Punkt in Polygon / Kreis: contains(shape, point)
-│   │   └── ƒ Kreis ∩ Form: circle_intersects(shape, center, r)
+│   ├── 1.1 Geometrie (geometry) ✅ M1 – SI, mathematisches System  → ENV-03, SEN-05, ADR-15
+│   │   ├── Daten: Vec2(x, y) · Pose(x, y, heading) · Circle(center, radius) · Polygon(vertices) · Shape = Circle | Polygon
+│   │   ├── ƒ Vektor-Arithmetik: Vec2 + − ·k, neg, dot, cross, length, normalized, rotated, rounded
+│   │   ├── ƒ Winkel: unit_vector(angle), normalize_angle(angle) → (−π, π]
+│   │   ├── ƒ Transformation: Pose.to_world(local), Pose.to_local(world)
+│   │   ├── ƒ Formen: signed_area(vertices), rectangle(x, y, w, h), Polygon.edges()
+│   │   ├── ƒ Distanz: point_segment_distance(p, a, b)
+│   │   ├── ƒ Strahl ∩ Strecke: ray_segment_distance(origin, direction, a, b) → float | None
+│   │   ├── ƒ Strahl ∩ Kreis: ray_circle_distance(origin, direction, circle) → float | None
+│   │   ├── ƒ Strahl ∩ Form: ray_shape_distance(origin, direction, shape) → float | None
+│   │   ├── ƒ Punkt in Form: point_in_circle, point_in_polygon, contains(shape, point)
+│   │   └── ƒ Kreis ∩ Form: circle_intersects(shape, center, radius) (Berührung ≠ Kollision)
 │   │
 │   ├── 1.2 Umgebung (environment)                               → ENV-01..07
 │   │   ├── 1.2.1 Formen: Circle, Polygon, Rect (→ Polygon)

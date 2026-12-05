@@ -407,3 +407,27 @@ Der aktuelle Tagebuchstand ist **nicht** betroffen (`--verify` → `OK`).
 | 4 | SI und Koordinatensystem F-01 in allen Dokumenten | **abgeschlossen (Prompt 007)**: Signaturen, Umrechnungstabelle, Snapshot- und Szenenbeispiele in SI (architecture.md §3.1/§3.3/§3.4), Funktionsnamen in problem_decomposition.md |
 | 5 | Leistungsaussagen und Lastschätzung F-06 | **abgeschlossen (Prompt 007)**: unbelegte Aussagen ersetzt (architecture.md §4, ADR-02), KOMP-05 und robi_api.md §7 mit Messwerten, Messpflicht in M8/M10 |
 | 6 | Plan M7a/M7b (F-04), Doctest-Regel inkl. privater Funktionen (F-07) | **abgeschlossen (Prompt 007)**: M7a/M7b im Plan; Doctest-Regel in test_strategy §2/§7 und als automatischer Architekturtest (M0) |
+
+---
+
+## Zweites Review (nach M0, Prompt 009)
+
+M0 wurde unabhängig geprüft und freigegeben. Die folgenden Findings sind
+**nicht blockierend** und werden beim zugeordneten Meilenstein bearbeitet.
+Jedes Finding wurde vor der Dokumentation am Code nachgeprüft.
+
+| ID | Finding | Prüfung (Prompt 009) | Bewertung | Auswirkung | Korrekturvorschlag | Meilenstein |
+|----|---------|----------------------|-----------|------------|--------------------|-------------|
+| F-11 | AST-Doctest-Prüfung berücksichtigt keine Definitionen in `if`/`try`-Blöcken | `definitions_without_doctest` auf Quelltext mit `def` in `if` und `try` → `[]` statt `['ohne', 'auch_ohne']` | **zutreffend** | Funktionen in bedingten Blöcken (z. B. Plattformweichen) entgehen der Doctest-Pflicht | Rekursion über **alle** Anweisungsblöcke (`body`, `orelse`, `finalbody`, `handlers`); Gegenprobe-Test | **M1** (erstes Model-Modul unter der Regel) |
+| F-12 | `>>>` garantiert keinen gültigen Doctest | Docstring `'Vergleich: a >>> b ist kein Python'` → nicht gemeldet; `DocTestParser` findet 0 Beispiele | **zutreffend** | Ein Docstring, der `>>>` nur im Fliesstext enthält, gilt als Doctest. (Die Ausführung der echten Doctests prüft pytest bereits.) | Mit `doctest.DocTestParser` prüfen, dass mindestens **ein ausführbares Beispiel** vorhanden ist; Gegenprobe-Test | **M1** |
+| F-13 | `pendingPings` kann bei ausbleibenden Antworten unbegrenzt wachsen | `main.js` Zeile 54: Eintrag pro gesendetem Ping, Löschung nur bei `pong` (Zeile 30), kein Leeren beim Verbindungsabbruch | **zutreffend** | Kleines Speicherleck im Browser bei hängender Verbindung (1 Eintrag/s) | Einträge beim Trennen leeren und Alter bzw. Anzahl begrenzen | **M11** (View) |
+| F-14 | Keine vollständige Reproduzierbarkeit der Abhängigkeitsversionen | Nur Mindestversionen (`>=`), keine Lock- oder Constraints-Datei. Belegt in Prompt 008: frische venv erhielt fastapi 0.165.2, Projekt-venv hat 0.165.1 (unterschiedliches Warnverhalten) | **zutreffend** | Unterschiedliche Umgebungen können sich unterschiedlich verhalten, auch bei der Vorführung | Gepinnte Constraints-Datei (z. B. `constraints.txt` aus `pip freeze`) für Test und Vorführung; `pyproject.toml` behält Mindestversionen | **M13** (Feinschliff/Vorführung) |
+| F-15 | uvicorn-Worker-Anzahl nicht explizit auf 1 gesetzt | `uvicorn.run(...)` ohne `workers`; Default `None` → uvicorn liest `WEB_CONCURRENCY`. Experiment `WEB_CONCURRENCY=2 python -m robiemu`: Warnung „You must pass the application as an import string to enable 'reload' or 'workers'“, **Server startet nicht**, obwohl vorher „RobiEmu läuft auf …“ ausgegeben wurde | **zutreffend** (mit konkreter Folge) | Umgebungsvariable kann den Start verhindern; mehrere Worker widersprächen zudem ADR-02 (ein Prozess, eine Event-Loop, ein Model-Zustand) | `workers=1` explizit setzen, Startmeldung erst nach erfolgreichem Start (uvicorn-Startup) ausgeben | **M10** (Runtime) |
+
+**Status (Prompt 009):** F-11 und F-12 sind mit M1 **behoben** (umgesetzt und mit Gegenproben getestet, freigegeben in Prompt 010):
+`tests/architecture/rules.py` durchläuft alle Anweisungsblöcke und verlangt
+mindestens ein ausführbares Beispiel (`doctest.DocTestParser`). Gegenproben:
+`test_doctest_rule_checks_conditional_blocks` und
+`test_doctest_rule_requires_real_example`. F-13, F-14 und F-15 sind offen und
+ihren Meilensteinen zugeordnet.
+
