@@ -289,3 +289,145 @@ def test_distance_characteristic_product_must_be_finite(max_range: float, per_me
     with pytest.raises(ValueError, match="muss endlich sein"):
         DistanceCharacteristic(max_range=max_range, values_per_meter=per_meter)
 
+
+
+# --------------------------------------------------------------------------- M8.1: Box-Vorfilter (Prompt 029)
+
+
+def _reference_nearest_hit(origin, direction, shapes, max_range):
+    """Bisherige Berechnung ohne Vorfilter (Stand M5)."""
+    from robiemu.model.geometry import contains, ray_shape_distance
+
+    if any(contains(shape, origin) for shape in shapes):
+        return 0.0
+    hits = (ray_shape_distance(origin, direction, shape) for shape in shapes)
+    return min((hit for hit in hits if hit is not None and hit <= max_range), default=None)
+
+
+def test_box_prefilter_gives_identical_results() -> None:
+    """Der Vorfilter ändert kein Ergebnis: Zufallspunkte, Punkte in Formen, auf Kanten und Ecken."""
+    import random
+
+    from robiemu.model.environment import example_scene, obstacle_shapes
+    from robiemu.model.geometry import EPS, Circle, Vec2, bounding_box, unit_vector
+    from robiemu.model.sensors import nearest_hit
+
+    shapes = obstacle_shapes(example_scene())
+    boxes = tuple(bounding_box(s) for s in shapes)
+    rng = random.Random(8)
+    points = [Vec2(rng.uniform(-0.2, 2.2), rng.uniform(-0.2, 1.7)) for _ in range(3000)]
+    for shape in shapes:                                       # Rand- und Eckpunkte gezielt
+        if isinstance(shape, Circle):
+            points += [shape.center + unit_vector(a) * (shape.radius + d)
+                       for a in (0.0, 1.0, 2.5) for d in (-EPS, 0.0, EPS / 2, 2 * EPS)]
+        else:
+            for a, b in shape.edges():
+                points += [a, (a + b) * 0.5, a + Vec2(EPS / 2, 0.0), a - Vec2(2 * EPS, 2 * EPS)]
+    for point in points:
+        for max_range in (0.05, 0.3, 1.0):
+            direction = unit_vector(rng.uniform(-3.2, 3.2))
+            expected = _reference_nearest_hit(point, direction, shapes, max_range)
+            assert nearest_hit(point, direction, shapes, max_range, boxes) == expected
+            assert nearest_hit(point, direction, shapes, max_range) == expected
+
+
+def test_ray_box_prefilter_keeps_grazing_and_tangent_hits() -> None:
+    """Strahlen, die Ecken streifen oder Kreise tangential berühren, und Treffer genau bei max_range."""
+    from robiemu.model.environment import example_scene, obstacle_shapes
+    from robiemu.model.geometry import EPS, Circle, Vec2, bounding_box
+    from robiemu.model.sensors import nearest_hit
+
+    shapes = obstacle_shapes(example_scene())
+    boxes = tuple(bounding_box(s) for s in shapes)
+    cases = []
+    for shape in shapes:
+        if isinstance(shape, Circle):
+            c, r = shape.center, shape.radius
+            for d in (0.0, EPS / 4, -EPS / 4):                  # tangential, knapp aussen/innen
+                cases.append((Vec2(c.x - 0.5, c.y + r + d), Vec2(1.0, 0.0), 0.5))
+        else:
+            for a, _ in shape.edges():                         # Ecke streifend, Treffer genau bei max_range
+                for dy in (0.0, EPS / 2, -EPS / 2):
+                    cases.append((Vec2(a.x - 0.3, a.y + dy), Vec2(1.0, 0.0), 0.3))
+                    cases.append((Vec2(a.x + dy, a.y - 0.3), Vec2(0.0, 1.0), 0.3))
+    for origin, direction, max_range in cases:
+        expected = _reference_nearest_hit(origin, direction, shapes, max_range)
+        assert nearest_hit(origin, direction, shapes, max_range, boxes) == expected, (origin, direction)
+
+
+def test_floor_prefilter_gives_identical_colors() -> None:
+    """Der Box-Vorfilter in floor_color_at ändert keine Farbe (Zufallspunkte, Ränder, Ecken)."""
+    import random
+
+    from robiemu.model.environment import example_scene, floor_color_at
+    from robiemu.model.geometry import EPS, Circle, Vec2, contains, unit_vector
+
+    scene = example_scene()
+
+    def reference(point):
+        for marking in reversed(scene.markings):
+            if contains(marking.shape, point):
+                return marking.color
+        return scene.floor_color
+
+    rng = random.Random(81)
+    points = [Vec2(rng.uniform(0.0, 2.0), rng.uniform(0.0, 1.5)) for _ in range(3000)]
+    for marking in scene.markings:
+        shape = marking.shape
+        if isinstance(shape, Circle):
+            points += [shape.center + unit_vector(a) * (shape.radius + d) for a in (0.0, 2.0) for d in (0.0, EPS / 2, 2 * EPS)]
+        else:
+            for a, b in shape.edges():
+                points += [a, (a + b) * 0.5, a + Vec2(EPS / 2, EPS / 2), a - Vec2(2 * EPS, 0.0)]
+    assert all(floor_color_at(scene, p) == reference(p) for p in points)
+
+
+def test_nearest_hit_accepts_non_unit_directions() -> None:
+    """Wie vor M8.1: Die Richtung muss kein Einheitsvektor sein (der Vorfilter normiert selbst)."""
+    from robiemu.model.geometry import Vec2, rectangle
+    from robiemu.model.sensors import nearest_hit
+
+    shapes = (rectangle(0.25, -1.0, 0.1, 2.0),)
+    for direction in (Vec2(0.1, 0.0), Vec2(1.0, 0.0), Vec2(7.0, 0.0)):
+        assert round(nearest_hit(Vec2(0.0, 0.0), direction, shapes, 0.3), 9) == 0.25
+        assert nearest_hit(Vec2(0.0, 0.0), direction, shapes, 0.2) is None
+
+
+def test_prefilters_identical_for_rotated_shapes_edges_and_vertices() -> None:
+    """Gedrehte Polygone: Sensor auf Kante/Ecke, Strahl entlang einer Kante, schräg streifende Ecken."""
+    import math
+    import random
+
+    from robiemu.model.geometry import EPS, Circle, Polygon, Vec2, bounding_box, unit_vector
+    from robiemu.model.sensors import nearest_hit
+
+    rng = random.Random(30)
+    for _ in range(40):
+        center, angle = Vec2(rng.uniform(0.3, 0.7), rng.uniform(0.3, 0.7)), rng.uniform(0, math.pi)
+        corners = [Vec2(-0.1, -0.05), Vec2(0.1, -0.05), Vec2(0.1, 0.05), Vec2(-0.1, 0.05)]
+        shapes = (
+            Polygon(tuple(center + c.rotated(angle) for c in corners)),
+            Circle(center + unit_vector(angle) * 0.25, rng.uniform(0.02, 0.1)),
+        )
+        boxes = tuple(bounding_box(s) for s in shapes)
+        cases = []
+        for a, b in shapes[0].edges():
+            along = (b - a).normalized()
+            for t in (0.0, 0.5, 1.0):                          # Sensor auf Kante bzw. Ecke
+                cases += [(a + (b - a) * t, unit_vector(rng.uniform(-3.2, 3.2))) for _ in range(3)]
+            for d in (0.0, EPS / 2, -EPS / 2):                 # Strahl entlang der Kante, knapp daneben
+                normal = Vec2(-along.y, along.x)
+                cases.append((a - along * 0.2 + normal * d, along))
+            for spread in (-0.3, 0.3):                         # schräg auf die Ecke
+                direction = unit_vector(math.atan2(along.y, along.x) + spread)
+                cases.append((a - direction * 0.2, direction))
+        circle = shapes[1]
+        for phi in (0.0, 1.1, 2.7):                            # tangential an den Kreis, schräg
+            touch = circle.center + unit_vector(phi) * circle.radius
+            tangent = unit_vector(phi + math.pi / 2)
+            for d in (0.0, EPS / 4, -EPS / 4):
+                cases.append((touch - tangent * 0.2 + unit_vector(phi) * d, tangent))
+        for origin, direction in cases:
+            for max_range in (0.1, 0.2, 1.0):
+                expected = _reference_nearest_hit(origin, direction, shapes, max_range)
+                assert nearest_hit(origin, direction, shapes, max_range, boxes) == expected, (origin, direction)

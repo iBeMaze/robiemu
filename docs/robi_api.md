@@ -43,7 +43,9 @@ RobiEmu. RobiEmu übernimmt dabei die Rolle des **Servers** (also des Robi).
   nach **ca. 1 Minute** vom Robi getrennt (DOC4 §4.5, DOC1).
 - Ports: realer Robi **2000**, RobiSim3D **3000** (DOC4 §2.2.1, §3.2); der alte
   RobiSim belegte einen **zufälligen freien Port** und zeigte ihn an (DOC1).
-  Port für RobiEmu: offen (OQ-08).
+  **RobiEmu (festgelegt, Prompt 028, OQ-08):** `127.0.0.1:3000`, konfigurierbar
+  (`--tcp-port`), Port 0 = automatisch vergeben. Die `RobiAPI` nutzt als
+  Default 2000, deshalb im Programm den Port 3000 angeben (wie bei RobiSim3D).
 
 ## 2. Client-Klassen (unverändert zu unterstützen)
 
@@ -147,6 +149,10 @@ Echtzeit laufen muss (siehe NFR-03).
 | `setPatternLED` dritter Parameter | `true`/`false` in beliebiger Schreibweise oder Ganzzahl; 0 = aus, sonst vorläufig an (LED-02) | DOC4 zeigt `true`; die RobiAPI sendet `True`/`False` bzw. eine Ganzzahl (`setPatternLEDColor`). Farbkodierung **unbekannt** (OQ-11). |
 | Zeilenlänge > 1024 Bytes | `LineTooLongError`: vorangehende gültige Requests beantworten, dann Verbindung schliessen, Motoren stoppen (COM-14) | unbestätigt |
 | CR/LF/CRLF, CRLF über Paketgrenzen | je genau eine Zeile (COM-07, ADR-16) | DOC4: „CR und/oder LF“ |
+| Zweite gleichzeitige Verbindung | sofort geschlossen, protokolliert, bestehende Sitzung unberührt (COM-09, Prompt 028) | DOC4: nur eine Verbindung; Reaktion auf die zweite **unbestätigt** |
+| Inaktivitäts-Timeout | 60 s, Reset nur bei vollständigem, nicht-leerem Request (COM-10) | „ca. 1 Minute“ (DOC4 §4.5); Reset-Regel **unbestätigt** |
+| Verbindungsende (regulär, Abbruch, Timeout, Überlänge) | Motoren stoppen, Status `idle`, sofort neu verbindbar (COM-10, COM-11) | Motorverhalten **unbestätigt** |
+| Client liest keine Antworten | Sende-Timeout 1 s, danach Verbindungsabbruch | unbestätigt |
 
 Die Spalte „Original-Robi“ lässt sich nur mit RobiSim3D oder einem realen Robi
 klären (OQ-16).

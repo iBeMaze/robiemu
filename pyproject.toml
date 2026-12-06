@@ -29,8 +29,8 @@ where = ["src"]
 robiemu = ["view/static/*.html", "view/static/css/*", "view/static/js/*"]
 
 [tool.pytest.ini_options]
-# Doctests (Business-Logik + Hook), Unit-, Integrations- und Architekturtests in einem Lauf.
-testpaths = ["tests", "src", ".claude/hooks"]
+# Doctests (Business-Logik, Hook, Messskripte), Unit-, Integrations- und Architekturtests in einem Lauf.
+testpaths = ["tests", "src", ".claude/hooks", "benchmarks"]
 # Auch bei "pytest ." nie durchsuchen: Kursunterlagen (enthalten fremde, nicht
 # testbare Python-Dateien) sowie Umgebungen und Artefakte. Ersetzt die
 # pytest-Standardliste, daher sind deren relevante Einträge hier wiederholt.

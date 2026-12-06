@@ -1,0 +1,191 @@
+{
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.3.3-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "processor": "13th Gen Intel(R) Core(TM) i7-1360P",
+    "cpus": 16,
+    "date": "2026-12-06 12:24:57 +0100",
+    "clients": 1,
+    "physics_hz": 100
+  },
+  "results": [
+    {
+      "requests": 0,
+      "name": "idle",
+      "description": "Leerlauf 10 s, verbunden, keine Requests",
+      "scene": "example",
+      "server": {
+        "wall_s": 10.203,
+        "physics_steps": 1020,
+        "step_time_s": 10.2,
+        "deviation_percent": -0.03,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 11.3
+      }
+    },
+    {
+      "requests": 5000,
+      "kind": "turn ±40 (frei)",
+      "count": 5000,
+      "median_ms": 0.088896,
+      "p95_ms": 0.143244,
+      "p99_ms": 0.322897,
+      "max_ms": 1.153921,
+      "requests_per_s": 11483.70518275932,
+      "duration_s": 0.4353995439996652,
+      "name": "motor_free",
+      "description": "5000 Motorbefehle nacheinander",
+      "scene": "example",
+      "server": {
+        "wall_s": 0.638,
+        "physics_steps": 63,
+        "step_time_s": 0.63,
+        "deviation_percent": -1.21,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 11.1
+      }
+    },
+    {
+      "requests": 5000,
+      "kind": "getDistSensorValues, Robi dreht (frei)",
+      "count": 5000,
+      "median_ms": 1.253552,
+      "p95_ms": 2.302944,
+      "p99_ms": 3.011203,
+      "max_ms": 3.629897,
+      "requests_per_s": 687.3374191571971,
+      "duration_s": 7.274447542999951,
+      "name": "sensor_free",
+      "description": "5000 Sensorabfragen nacheinander",
+      "scene": "example",
+      "server": {
+        "wall_s": 7.478,
+        "physics_steps": 747,
+        "step_time_s": 7.47,
+        "deviation_percent": -0.11,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 14.2
+      }
+    },
+    {
+      "requests": 5000,
+      "kind": "drive 100 (blockiert)",
+      "blocked_confirmed": true,
+      "front_sensor_before_after": [
+        "30",
+        "30"
+      ],
+      "count": 5000,
+      "median_ms": 0.068851,
+      "p95_ms": 0.142324,
+      "p99_ms": 0.318252,
+      "max_ms": 2.105294,
+      "requests_per_s": 11800.753073549049,
+      "duration_s": 0.4237017730001753,
+      "name": "motor_blocked",
+      "description": "5000 Motorbefehle, Robi an der Wand",
+      "scene": "wall_contact",
+      "server": {
+        "wall_s": 3.63,
+        "physics_steps": 362,
+        "step_time_s": 3.62,
+        "deviation_percent": -0.28,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 12.2
+      }
+    },
+    {
+      "requests": 5000,
+      "kind": "getDistSensorValues (blockiert)",
+      "blocked_confirmed": true,
+      "front_sensor_before_after": [
+        "30",
+        "30"
+      ],
+      "count": 5000,
+      "median_ms": 1.181472,
+      "p95_ms": 2.234359,
+      "p99_ms": 3.75688,
+      "max_ms": 4.120208,
+      "requests_per_s": 693.2261129340746,
+      "duration_s": 7.212653861000035,
+      "name": "sensor_blocked",
+      "description": "5000 Sensorabfragen, Robi an der Wand",
+      "scene": "wall_contact",
+      "server": {
+        "wall_s": 10.418,
+        "physics_steps": 1041,
+        "step_time_s": 10.41,
+        "deviation_percent": -0.07,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 13.9
+      }
+    },
+    {
+      "requests": 4992,
+      "kind": "Blöcke à 16 (turn/getDistSensorValues)",
+      "count": 4992,
+      "median_ms": 9.676233,
+      "p95_ms": 10.016581,
+      "p99_ms": 10.701058,
+      "max_ms": 17.741779,
+      "requests_per_s": 1643.9861184734184,
+      "duration_s": 3.0365219900004377,
+      "name": "pipelined_16",
+      "description": "5000 Requests in Blöcken à 16",
+      "scene": "example",
+      "server": {
+        "wall_s": 3.238,
+        "physics_steps": 323,
+        "step_time_s": 3.23,
+        "deviation_percent": -0.25,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 28.0
+      }
+    },
+    {
+      "requests": 5000,
+      "kind": "Blöcke à 100 (turn/getDistSensorValues)",
+      "count": 5000,
+      "median_ms": 36.615221,
+      "p95_ms": 62.318515,
+      "p99_ms": 69.939494,
+      "max_ms": 81.752648,
+      "requests_per_s": 1586.097164530522,
+      "duration_s": 3.152391992000048,
+      "name": "pipelined_100",
+      "description": "5000 Requests in Blöcken à 100",
+      "scene": "example",
+      "server": {
+        "wall_s": 3.354,
+        "physics_steps": 335,
+        "step_time_s": 3.35,
+        "deviation_percent": -0.13,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 46.9
+      }
+    },
+    {
+      "requests": 19400,
+      "kind": "Dauerlast turn/getDistSensorValues abwechselnd, ohne Pause",
+      "count": 19400,
+      "median_ms": 1.13149,
+      "p95_ms": 2.131145,
+      "p99_ms": 2.349113,
+      "max_ms": 3.284817,
+      "requests_per_s": 1289.25963559656,
+      "duration_s": 15.047395779999988,
+      "name": "sustained",
+      "description": "Dauerlast 15 s",
+      "scene": "example",
+      "server": {
+        "wall_s": 15.252,
+        "physics_steps": 1525,
+        "step_time_s": 15.25,
+        "deviation_percent": -0.02,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 12.6
+      }
+    }
+  ]
+}

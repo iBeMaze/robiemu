@@ -19,7 +19,18 @@ from dataclasses import dataclass
 
 from robiemu.model.characteristics import DistanceCharacteristic, FloorCharacteristic
 from robiemu.model.environment import Scene, floor_color_at, obstacle_shapes
-from robiemu.model.geometry import Pose, Shape, Vec2, contains, ray_shape_distance, unit_vector
+from robiemu.model.geometry import (
+    Box,
+    Pose,
+    Shape,
+    Vec2,
+    bounding_box,
+    contains,
+    in_box,
+    ray_may_hit_box,
+    ray_shape_distance,
+    unit_vector,
+)
 from robiemu.model.robot import RobotProfile, RobotState, SensorKind, SensorMount
 
 
@@ -47,10 +58,19 @@ def sensor_ray(pose: Pose, mount: SensorMount) -> tuple[Vec2, Vec2]:
     return sensor_point(pose, mount), unit_vector(pose.heading + mount.direction)
 
 
-def nearest_hit(origin: Vec2, direction: Vec2, shapes: tuple[Shape, ...], max_range: float) -> float | None:
+def nearest_hit(
+    origin: Vec2,
+    direction: Vec2,
+    shapes: tuple[Shape, ...],
+    max_range: float,
+    boxes: tuple[Box, ...] | None = None,
+) -> float | None:
     """Distanz zum nächsten Hindernis in Blickrichtung innerhalb ``max_range``.
 
     Liegt der Ursprung in oder auf einem Hindernis, ist das Ergebnis 0.0.
+    ``boxes`` sind die Bounding Boxes der ``shapes`` (gleiche Reihenfolge). Sie
+    dienen als exakte Vorfilter für die Prüfung „Ursprung im Hindernis“ und für
+    das Raycasting (Strahl-Box-Test). Ohne Angabe werden sie hier berechnet (M8.1).
 
     >>> from robiemu.model.geometry import Circle, rectangle
     >>> shapes = (rectangle(0.5, -1.0, 0.1, 2.0), Circle(Vec2(0.3, 0.0), 0.05))
@@ -62,10 +82,19 @@ def nearest_hit(origin: Vec2, direction: Vec2, shapes: tuple[Shape, ...], max_ra
     True
     >>> nearest_hit(Vec2(0.3, 0.0), Vec2(1.0, 0.0), shapes, 1.0)
     0.0
+    >>> nearest_hit(Vec2(0.3, 0.0), Vec2(1.0, 0.0), shapes, 1.0, tuple(map(bounding_box, shapes)))
+    0.0
     """
-    if any(contains(shape, origin) for shape in shapes):
+    if boxes is None:
+        boxes = tuple(bounding_box(shape) for shape in shapes)
+    if any(in_box(origin, box) and contains(shape, origin) for shape, box in zip(shapes, boxes)):
         return 0.0
-    hits = (ray_shape_distance(origin, direction, shape) for shape in shapes)
+    unit = direction.normalized()
+    hits = (
+        ray_shape_distance(origin, direction, shape)
+        for shape, box in zip(shapes, boxes)
+        if ray_may_hit_box(origin, unit, max_range, box)
+    )
     return min((hit for hit in hits if hit is not None and hit <= max_range), default=None)
 
 
@@ -96,7 +125,11 @@ class SensorReading:
 
 
 def _distance_reading(
-    pose: Pose, mount: SensorMount, shapes: tuple[Shape, ...], characteristic: DistanceCharacteristic
+    pose: Pose,
+    mount: SensorMount,
+    shapes: tuple[Shape, ...],
+    characteristic: DistanceCharacteristic,
+    boxes: tuple[Box, ...] | None = None,
 ) -> SensorReading:
     """Messung eines Distanzsensors: eine Raycast-Berechnung für Wert und Geometrie.
 
@@ -111,7 +144,7 @@ def _distance_reading(
     (1000, None, None, Vec2(x=1.0, y=0.0))
     """
     origin, direction = sensor_ray(pose, mount)
-    distance = nearest_hit(origin, direction, shapes, characteristic.max_range)
+    distance = nearest_hit(origin, direction, shapes, characteristic.max_range, boxes)
     hit = None if distance is None else origin + direction * distance
     ray_end = hit if hit is not None else origin + direction * characteristic.max_range
     return SensorReading(
@@ -173,11 +206,12 @@ def sense(state: RobotState, profile: RobotProfile, scene: Scene) -> tuple[Senso
     ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 260, 0.26)
     """
     shapes = obstacle_shapes(scene)
+    boxes = tuple(bounding_box(shape) for shape in shapes)       # einmal pro Aufruf (M8.1)
     mounts = sorted(profile.sensors, key=lambda mount: mount.index)
     return tuple(
         _floor_reading(state.pose, mount, scene, profile.floor_characteristic)
         if mount.kind is SensorKind.FLOOR
-        else _distance_reading(state.pose, mount, shapes, profile.distance_characteristic)
+        else _distance_reading(state.pose, mount, shapes, profile.distance_characteristic, boxes)
         for mount in mounts
     )
 

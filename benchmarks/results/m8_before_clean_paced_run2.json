@@ -1,0 +1,101 @@
+{
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.3.3-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "processor": "13th Gen Intel(R) Core(TM) i7-1360P",
+    "cpus": 16,
+    "date": "2026-12-06 13:31:50 +0100",
+    "clients": 1,
+    "physics_hz": 100,
+    "server_src": "/tmp/claude-1000/s/674726591720/scratchpad/before/src"
+  },
+  "results": [
+    {
+      "requests": 5000,
+      "kind": "getDistSensorValues, Pause 1 ms, Robi dreht",
+      "count": 5000,
+      "median_ms": 0.951984,
+      "p95_ms": 1.351,
+      "p99_ms": 1.873317,
+      "max_ms": 2.478136,
+      "requests_per_s": 482.7827376385148,
+      "duration_s": 10.356625475999863,
+      "name": "sensor_paced_1ms",
+      "description": "5000 Sensorabfragen mit 1 ms Pause (wie RP)",
+      "scene": "example",
+      "server_options": [],
+      "measurement_window_s": 10.358,
+      "server_cpu_percent": 50.1,
+      "client_cpu_percent": 1.7,
+      "server": {
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cache_hit_rate_percent": null,
+        "wall_s": 10.56,
+        "physics_steps": 1055,
+        "step_time_s": 10.55,
+        "deviation_percent": -0.09,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 12.5
+      }
+    },
+    {
+      "requests": 1500,
+      "kind": "getDistSensorValues, Pause 10 ms, Robi dreht",
+      "count": 1500,
+      "median_ms": 1.025499,
+      "p95_ms": 1.467609,
+      "p99_ms": 1.948857,
+      "max_ms": 2.247381,
+      "requests_per_s": 89.68194049054588,
+      "duration_s": 16.725775465999504,
+      "name": "sensor_paced_10ms",
+      "description": "1500 Sensorabfragen mit 10 ms Pause (fast nur Cache-Miss)",
+      "scene": "example",
+      "server_options": [],
+      "measurement_window_s": 16.726,
+      "server_cpu_percent": 13.5,
+      "client_cpu_percent": 0.5,
+      "server": {
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cache_hit_rate_percent": null,
+        "wall_s": 16.927,
+        "physics_steps": 1692,
+        "step_time_s": 16.92,
+        "deviation_percent": -0.04,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 12.3
+      }
+    },
+    {
+      "requests": 1500,
+      "kind": "turn 40, Pause 10 ms, Robi dreht",
+      "count": 1500,
+      "median_ms": 0.155619,
+      "p95_ms": 0.29397,
+      "p99_ms": 0.575934,
+      "max_ms": 0.954304,
+      "requests_per_s": 97.53859562481576,
+      "duration_s": 15.378527755000505,
+      "name": "motor_paced_10ms",
+      "description": "1500 Motorbefehle mit 10 ms Pause (Referenz Aufwachlatenz)",
+      "scene": "example",
+      "server_options": [],
+      "measurement_window_s": 15.379,
+      "server_cpu_percent": 6.0,
+      "client_cpu_percent": 0.5,
+      "server": {
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cache_hit_rate_percent": null,
+        "wall_s": 15.58,
+        "physics_steps": 1557,
+        "step_time_s": 15.57,
+        "deviation_percent": -0.06,
+        "dropped_s": 0.0,
+        "max_loop_gap_ms": 12.0
+      }
+    }
+  ]
+}

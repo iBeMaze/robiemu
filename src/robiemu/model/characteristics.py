@@ -177,7 +177,15 @@ class FloorCharacteristic:
         Traceback (most recent call last):
         ...
         ValueError: Kennlinie verletzt hell < 400 <= dunkel/grün: weiss 100, schwarz 900, grün 300
+
+        Overrides werden als Tupel gespeichert; eine Liste von aussen kann die
+        Kennlinie nachträglich nicht verändern (Sensor-Cache, F-30):
+
+        >>> pairs = [("#123456", 555)]
+        >>> c = FloorCharacteristic(100, 900, 700, 400, overrides=pairs); pairs.clear(); c.overrides
+        (('#123456', 555),)
         """
+        object.__setattr__(self, "overrides", tuple(tuple(pair) for pair in self.overrides))
         for name in ("white_value", "black_value", "green_value", "dark_threshold"):
             _require_int(name, getattr(self, name))
         t = self.dark_threshold

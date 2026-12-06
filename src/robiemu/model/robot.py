@@ -134,7 +134,17 @@ class RobotProfile:
         Traceback (most recent call last):
         ...
         ValueError: Kollisionskreis umschliesst Kontur und Räder nicht (benötigt >= 0.1102 m)
+
+        Kontur und Sensoren werden als Tupel gespeichert; eine Liste von aussen
+        kann das Profil nachträglich nicht verändern (Sensor-Cache, F-30):
+
+        >>> sensors = list(ROBI_V4_1.sensors)
+        >>> profile = replace(ROBI_V4_1, sensors=sensors, outline=list(ROBI_V4_1.outline)); sensors.clear()
+        >>> type(profile.outline).__name__, len(profile.sensors)
+        ('tuple', 10)
         """
+        object.__setattr__(self, "outline", tuple(self.outline))
+        object.__setattr__(self, "sensors", tuple(self.sensors))
         for name in ("wheel_base", "wheel_diameter", "max_wheel_speed", "wheel_width", "collision_radius"):
             value = getattr(self, name)
             _require_finite(**{name: value})

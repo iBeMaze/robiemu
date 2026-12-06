@@ -26,6 +26,8 @@ DOCTEST_EXEMPT = frozenset({
     "__main__.py",                # Start von uvicorn
     "app.py",                     # Composition Root
     "controller/web/app.py",      # FastAPI-Routen / WebSocket-Handler
+    "controller/tcp/server.py",   # asyncio-TCP-Server (Logik in protocol/session)
+    "runtime.py",                 # Sim-Loop, TCP-Start, Headless-Betrieb (Logik in realtime)
 })
 
 

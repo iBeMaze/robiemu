@@ -305,7 +305,13 @@ class Polygon:
         Traceback (most recent call last):
         ...
         ValueError: Polygon überschneidet sich selbst
+
+        Eine Eckenliste wird in ein Tupel umgewandelt (F-30):
+
+        >>> type(Polygon([Vec2(0, 0), Vec2(1, 0), Vec2(0, 1)]).vertices).__name__
+        'tuple'
         """
+        object.__setattr__(self, "vertices", tuple(self.vertices))
         if len(self.vertices) < 3:
             raise ValueError(f"Polygon braucht mindestens 3 Ecken, erhalten: {len(self.vertices)}")
         if not all(vertex.is_finite() for vertex in self.vertices):
@@ -565,6 +571,78 @@ def point_in_polygon(point: Vec2, polygon: Polygon) -> bool:
             if point.x < x_cross:
                 inside = not inside
     return inside
+
+
+Box = tuple[float, float, float, float]
+"""Achsparallele Bounding Box ``(min_x, min_y, max_x, max_y)``."""
+
+
+def bounding_box(shape: Shape) -> Box:
+    """Achsparallele Bounding Box einer Form.
+
+    >>> bounding_box(Circle(Vec2(1.0, 2.0), 0.5))
+    (0.5, 1.5, 1.5, 2.5)
+    >>> bounding_box(Polygon((Vec2(0.0, 0.0), Vec2(2.0, 1.0), Vec2(0.5, 3.0))))
+    (0.0, 0.0, 2.0, 3.0)
+    """
+    if isinstance(shape, Circle):
+        c, r = shape.center, shape.radius
+        return (c.x - r, c.y - r, c.x + r, c.y + r)
+    xs = [v.x for v in shape.vertices]
+    ys = [v.y for v in shape.vertices]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def in_box(point: Vec2, box: Box) -> bool:
+    """Liegt ``point`` in der um ``EPS`` erweiterten Box?
+
+    Notwendige Bedingung für :func:`contains` (Rand mit ``EPS``-Toleranz). Ein
+    ``False`` schliesst die Form damit **exakt** aus (Vorfilter, M8.1).
+
+    >>> box = (0.0, 0.0, 1.0, 1.0)
+    >>> in_box(Vec2(0.5, 0.5), box), in_box(Vec2(1.0 + EPS / 2, 0.5), box), in_box(Vec2(1.1, 0.5), box)
+    (True, True, False)
+    """
+    return box[0] - EPS <= point.x <= box[2] + EPS and box[1] - EPS <= point.y <= box[3] + EPS
+
+
+BOX_MARGIN = 1e-6
+"""Sicherheitsrand (m) des Strahl-Box-Vorfilters. Er ist viel grösser als die
+Treffertoleranzen von ``ray_segment_distance`` (≈ EPS · Kantenlänge) und
+``ray_circle_distance`` (Tangente ≈ EPS / (2 r)). Der Vorfilter verwirft deshalb
+nie eine Form, die einen Treffer liefern würde."""
+
+
+def ray_may_hit_box(origin: Vec2, direction: Vec2, max_range: float, box: Box, margin: float = BOX_MARGIN) -> bool:
+    """Kann der Strahl auf ``[0, max_range]`` die um ``margin`` erweiterte Box treffen? (Slab-Test)
+
+    ``direction`` muss ein Einheitsvektor sein. ``False`` schliesst jeden Treffer
+    auf die Form innerhalb von ``max_range`` aus (exakter Vorfilter, M8.1).
+
+    >>> box = (2.0, -1.0, 3.0, 1.0)
+    >>> ray_may_hit_box(Vec2(0, 0), Vec2(1, 0), 5.0, box), ray_may_hit_box(Vec2(0, 0), Vec2(-1, 0), 5.0, box)
+    (True, False)
+    >>> ray_may_hit_box(Vec2(0, 0), Vec2(1, 0), 1.5, box), ray_may_hit_box(Vec2(0, 2), Vec2(1, 0), 5.0, box)
+    (False, False)
+    >>> ray_may_hit_box(Vec2(2.5, 0), Vec2(0, 1), 0.1, box)                 # Ursprung in der Box
+    True
+    """
+    t_min, t_max = -margin, max_range + margin
+    for start, step, low, high in (
+        (origin.x, direction.x, box[0] - margin, box[2] + margin),
+        (origin.y, direction.y, box[1] - margin, box[3] + margin),
+    ):
+        if step == 0.0:
+            if not low <= start <= high:
+                return False
+            continue
+        t1, t2 = (low - start) / step, (high - start) / step
+        if t1 > t2:
+            t1, t2 = t2, t1
+        t_min, t_max = max(t_min, t1), min(t_max, t2)
+        if t_min > t_max:
+            return False
+    return True
 
 
 def contains(shape: Shape, point: Vec2) -> bool:

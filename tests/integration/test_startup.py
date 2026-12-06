@@ -40,5 +40,10 @@ def test_python_m_robiemu_serves_start_page() -> None:
         assert "<h1>RobiEmu</h1>" in body
     finally:
         process.terminate()
-        output, _ = process.communicate(timeout=10)
+        try:
+            output, _ = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()                                     # kein verwaister Server
+            output, _ = process.communicate()
+            raise AssertionError(f"Server reagiert nicht auf SIGTERM und wurde getötet:\n{output}") from None
     assert f"RobiEmu läuft auf http://127.0.0.1:{port}/" in output

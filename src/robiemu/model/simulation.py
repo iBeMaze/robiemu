@@ -26,6 +26,15 @@ Regeln:
 * Beim Trennen des TCP-Clients werden die Motoren gestoppt.
 * :meth:`Simulation.snapshot` liefert eine unveränderliche Momentaufnahme ohne
   Seiteneffekte; JSON, Port und Peer ergänzt der Controller.
+* **Sensor-Cache (M8.1):** ``sensor_values`` und ``snapshot`` teilen sich die
+  zuletzt berechneten Messungen. Der Schlüssel besteht genau aus den Eingaben
+  von ``sensors.sense``: Pose (Gleichheit) und Szene (Identität, Szenen sind
+  unveränderlich, F-30). Das Profil ist pro Simulation fest. Jede Änderung von
+  Pose oder Szene (Bewegung, Verschieben, Drehen, Entfernen, Reset,
+  Szenenwechsel) führt deshalb automatisch zur Neuberechnung. Motorbefehle,
+  LEDs, Verbindung, Encoder, Pause und Zeit allein nicht. Der Cache ist kein
+  fachlicher Zustand: Er ist nicht Teil von ``state``/``snapshot`` und ändert
+  kein beobachtbares Ergebnis, nur die Rechenzeit.
 """
 
 from __future__ import annotations
@@ -93,13 +102,16 @@ def _demo_scene() -> Scene:
     return Scene("demo", Arena(2.0, 1.0), Pose(0.3, 0.5, 0.0), (Obstacle("wand", rectangle(1.0, 0.0, 0.05, 1.0)),))
 
 
-def _robot_snapshot(state: RobotState, profile: RobotProfile, scene: Scene) -> RobotSnapshot:
-    """Baut die Momentaufnahme des Robi; Sensoren werden genau einmal berechnet.
+def _robot_snapshot(
+    state: RobotState, profile: RobotProfile, scene: Scene, sensors: tuple[SensorReading, ...]
+) -> RobotSnapshot:
+    """Baut die Momentaufnahme des Robi aus bereits berechneten Sensormessungen.
 
-    >>> s = _robot_snapshot(RobotState(Pose(0.3, 0.5, 0.0)), ROBI_V4_1, _demo_scene())
-    >>> s.collision_center.rounded(), round(s.collision_radius, 4), s.overlapping
-    (Vec2(x=0.34, y=0.5), 0.1102, False)
-    >>> _robot_snapshot(RobotState(Pose(0.0, 0.0, 0.0)), ROBI_V4_1, _demo_scene()).overlapping   # Ecke: Randwände
+    >>> state = RobotState(Pose(0.3, 0.5, 0.0))
+    >>> s = _robot_snapshot(state, ROBI_V4_1, _demo_scene(), sense(state, ROBI_V4_1, _demo_scene()))
+    >>> s.collision_center.rounded(), round(s.collision_radius, 4), s.overlapping, len(s.sensors)
+    (Vec2(x=0.34, y=0.5), 0.1102, False, 10)
+    >>> _robot_snapshot(RobotState(Pose(0.0, 0.0, 0.0)), ROBI_V4_1, _demo_scene(), ()).overlapping   # Ecke: Randwände
     True
     """
     pose = state.pose
@@ -109,7 +121,7 @@ def _robot_snapshot(state: RobotState, profile: RobotProfile, scene: Scene) -> R
         right_command=state.right_command,
         encoders=encoder_counts(state, profile),
         pattern_leds=state.pattern_leds,
-        sensors=sense(state, profile, scene),
+        sensors=sensors,
         outline=tuple(pose.to_world(v) for v in profile.outline),
         wheels=tuple(tuple(pose.to_world(v) for v in wheel) for wheel in profile.wheel_outlines()),
         collision_center=collision_center(pose, profile),
@@ -141,6 +153,9 @@ class Simulation:
         self._time = 0.0
         self._paused = False
         self._client_connected = False
+        self._sensor_cache: tuple[Pose, Scene, RobotProfile, tuple[SensorReading, ...]] | None = None
+        self._sensor_hits = 0
+        self._sensor_misses = 0
 
     # ------------------------------------------------------------------ Lesezugriff
 
@@ -286,7 +301,42 @@ class Simulation:
         >>> Simulation(_demo_scene()).sensor_values()[2]
         580
         """
-        return [reading.value for reading in sense(self._state, self._profile, self._scene)]
+        return [reading.value for reading in self._sensor_readings()]
+
+    def _sensor_readings(self) -> tuple[SensorReading, ...]:
+        """Sensormessungen des aktuellen Zustands, bei gleicher Pose, Szene und Profil aus dem Cache.
+
+        ``sense()`` hängt nur von Pose, Szene und Profil ab. Szene und Profil sind
+        unveränderlich und werden über ihre Identität verglichen, die Pose über
+        Gleichheit. Jede Änderung erzeugt neue Objekte und damit eine Neuberechnung.
+
+        >>> sim = Simulation(_demo_scene())
+        >>> first = sim._sensor_readings(); sim.drive(50); sim.set_pattern_led(0, 0, True)
+        >>> sim._sensor_readings() is first, sim.sensor_cache_stats    # Befehl/LED: keine Neuberechnung
+        (True, (1, 1))
+        >>> sim.step(0.1); sim._sensor_readings() is first, sim.sensor_cache_stats   # neue Pose
+        (False, (1, 2))
+        """
+        pose, scene, profile = self._state.pose, self._scene, self._profile
+        cached = self._sensor_cache
+        if cached is not None and cached[1] is scene and cached[2] is profile and cached[0] == pose:
+            self._sensor_hits += 1
+            return cached[3]
+        readings = sense(self._state, profile, scene)
+        self._sensor_cache = (pose, scene, profile, readings)
+        self._sensor_misses += 1
+        return readings
+
+    @property
+    def sensor_cache_stats(self) -> tuple[int, int]:
+        """Treffer und Neuberechnungen des Sensor-Caches seit dem Start (Messung, kein fachlicher Zustand).
+
+        >>> sim = Simulation(_demo_scene())
+        >>> values, snap = sim.sensor_values(), sim.snapshot()     # Snapshot nutzt die Messung der Abfrage
+        >>> sim.sensor_cache_stats
+        (1, 1)
+        """
+        return self._sensor_hits, self._sensor_misses
 
     # ------------------------------------------------------------------ Szene
 
@@ -402,5 +452,5 @@ class Simulation:
             paused=self._paused,
             client_connected=self._client_connected,
             scene=self._scene,
-            robot=_robot_snapshot(self._state, self._profile, self._scene),
+            robot=_robot_snapshot(self._state, self._profile, self._scene, self._sensor_readings()),
         )

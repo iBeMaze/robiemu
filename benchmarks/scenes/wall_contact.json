@@ -1,0 +1,8 @@
+{
+  "name": "wall_contact",
+  "arena": {"width": 1.0, "height": 1.0},
+  "robot_start": {"x": 0.3, "y": 0.5, "heading": 0.0},
+  "obstacles": [
+    {"id": "wand", "shape": {"type": "rect", "x": 0.5, "y": 0.0, "w": 0.05, "h": 1.0}}
+  ]
+}

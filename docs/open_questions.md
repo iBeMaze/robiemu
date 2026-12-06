@@ -195,13 +195,25 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   Programmen mit `localhost:3000`), 2000 (realer Robi), zufälliger freier Port
   (alter RobiSim, Screenshot `port 53292`) oder konfigurierbar?
   *Vorschlag:* Standard 3000, konfigurierbar, Anzeige in der GUI.
+  Status: **geklärt (Prompt 028)**: Adresse 127.0.0.1, Port 3000, konfigurierbar
+  (`--tcp-port`), Port 0 = automatisch, gebundener Port abfragbar (COM-12).
+  Anzeige in der GUI in M11.
 - **OQ-14 – Zweite Verbindung:** Wie soll sich RobiEmu verhalten, wenn bereits
   ein Client verbunden ist (ablehnen, warten lassen, bestehende trennen)?
   *Vorschlag:* Neue Verbindung sofort schliessen und in der GUI melden.
+  Status: **geklärt (Prompt 028)**: höchstens ein Client. Weitere Verbindungen
+  werden sofort geschlossen und protokolliert, ohne Wirkung auf Status und
+  Motoren der bestehenden Sitzung (COM-09, R2). Meldung in der GUI in M11.
+  Verhalten des Original-Robi unbestätigt.
 - **OQ-15 – Verbindungsende und Timeout:** Sollen die Motoren stoppen, wenn
   der Client die Verbindung trennt oder abstürzt? Soll das Inaktivitäts-Timeout
   (~1 min, DOC4) nachgebildet werden?
   *Vorschlag:* Ja, Motoren stoppen beim Trennen. Timeout 60 s, konfigurierbar.
+  Status: **geklärt (Prompt 028)**: Timeout 60 s, konfigurierbar. Der Timer wird
+  nur bei vollständigen, nicht-leeren Requests zurückgesetzt. Disconnect,
+  Abbruch und Timeout führen zu Motorstopp und `idle`. Sofort neu verbindbar
+  (COM-10, COM-11). Ob der Original-Robi den Timer genauso zurücksetzt, ist
+  unbestätigt.
 - **OQ-12 – Parameterformate:** Sollen Gleitkommazahlen (`drive 50.0`),
   zusätzliche Leerzeichen oder fehlende Parameter toleriert werden?
   *Vorschlag:* Tolerant parsen (float → int). Fehlerhafte Requests mit leerer
@@ -294,6 +306,13 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   `references/` in `.gitignore` (offene Frage aus Prompt 001)?
   *Vorschlag:* Clientbibliothek und eigene Programme ins Repo, PDFs und
   Simulator via `.gitignore` ausschliessen.
+  Status: **geklärt (Prompt 029)**: `RobiAPI.py` und `Verbindung.py` bleiben
+  unter `references/` und **ausserhalb des Git-Repositories**. Keine
+  Veröffentlichung ohne Freigabe oder Lizenz. Fehlende Dateien → die
+  Kompatibilitätstests werden ausdrücklich übersprungen. Vorhandene Dateien
+  mit abweichendem SHA-256 → Test schlägt mit verständlicher Meldung fehl.
+  Alle übrigen Tests laufen ohne die Dateien (geprüft: 805 passed, 8 skipped).
+  Ein Test stellt sicher, dass Git keine Referenzdateien verfolgt (ADR-13).
 
 ### Neu aus Paket 2 (Prompt 006)
 

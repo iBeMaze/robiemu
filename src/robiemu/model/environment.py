@@ -17,6 +17,7 @@ Konventionen:
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from dataclasses import dataclass, replace
@@ -26,7 +27,9 @@ from robiemu.model.geometry import (
     Pose,
     Shape,
     Vec2,
+    bounding_box,
     contains,
+    in_box,
     rectangle,
     rotate_shape,
     shape_center,
@@ -105,13 +108,29 @@ class Arena:
         """
         if not self.walls:
             return ()
-        t, w, h = WALL_THICKNESS, self.width, self.height
-        return (
-            rectangle(-t, -t, w + 2 * t, t),   # Süd
-            rectangle(-t, h, w + 2 * t, t),    # Nord
-            rectangle(-t, 0.0, t, h),          # West
-            rectangle(w, 0.0, t, h),           # Ost
-        )
+        return _wall_shapes(self.width, self.height)
+
+
+@functools.lru_cache(maxsize=16)
+def _wall_shapes(width: float, height: float) -> tuple[Shape, ...]:
+    """Randwände eines Spielfelds, zwischengespeichert (F-20, M8.1).
+
+    Die Formen sind unveränderlich und hängen nur von Breite und Höhe ab. Gleiche
+    Masse liefern deshalb dasselbe Tupel, die Polygone werden nur einmal erzeugt
+    und validiert.
+
+    >>> _wall_shapes(2.0, 1.0) is _wall_shapes(2.0, 1.0)
+    True
+    >>> len(_wall_shapes(2.0, 1.0)), _wall_shapes(2.0, 1.0) == _wall_shapes(3.0, 1.0)
+    (4, False)
+    """
+    t, w, h = WALL_THICKNESS, width, height
+    return (
+        rectangle(-t, -t, w + 2 * t, t),   # Süd
+        rectangle(-t, h, w + 2 * t, t),    # Nord
+        rectangle(-t, 0.0, t, h),          # West
+        rectangle(w, 0.0, t, h),           # Ost
+    )
 
 
 @dataclass(frozen=True)
@@ -175,7 +194,17 @@ class Scene:
         Traceback (most recent call last):
         ...
         ValueError: Startpose muss endlich sein: Pose(x=nan, y=0, heading=0)
+
+        Listen werden in Tupel umgewandelt (F-30): Eine Szene ist danach auch dann
+        unveränderlich, wenn sie mit Listen erzeugt wurde.
+
+        >>> objects = [Obstacle("a", c)]
+        >>> scene = Scene("x", Arena(1, 1), Pose(0.5, 0.5, 0), objects)
+        >>> objects.append(Obstacle("b", c)); type(scene.obstacles).__name__, len(scene.obstacles)
+        ('tuple', 1)
         """
+        object.__setattr__(self, "obstacles", tuple(self.obstacles))
+        object.__setattr__(self, "markings", tuple(self.markings))
         seen: set[str] = set()
         for obj in (*self.obstacles, *self.markings):
             if not isinstance(obj.id, str) or not obj.id:
@@ -204,7 +233,7 @@ def floor_color_at(scene: Scene, point: Vec2) -> str:
     '#000000'
     """
     for marking in reversed(scene.markings):
-        if contains(marking.shape, point):
+        if in_box(point, bounding_box(marking.shape)) and contains(marking.shape, point):   # exakter Vorfilter (M8.1)
             return marking.color
     return scene.floor_color
 

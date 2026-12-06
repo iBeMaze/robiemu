@@ -17,6 +17,12 @@
 > Prompt 020: ENV-12 (Randwände nach manueller Überlappung, für M11, aus F-25).
 > Prompt 025: Protokollentscheide W-04, W-05, OQ-11…13, OQ-28 (COM-08, COM-14,
 > COM-15, COM-16, LED-02); M7a/M7b umgesetzt.
+> Prompt 028: Sitzungsentscheide OQ-08, OQ-14, OQ-15 (COM-09…12); M8 umgesetzt.
+> NFR-02 gemessen: für Sensorabfragen **nicht erfüllt** (siehe
+> [`performance.md`](performance.md)).
+> Prompt 029: M8.1 (Sensor-Cache, exakte Vorfilter, F-20, F-30), R4 N = 4,
+> OQ-27 entschieden. NFR-02 **erfüllt**, M8 abgeschlossen. Korrektur: Die
+> M8-Messwerte entstanden unter Fremdlast (performance.md §1).
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -141,11 +147,11 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | COM-06 | A | `getDistSensorValues` antwortet mit genau so vielen Ganzzahlen, wie die Client-API speichern kann (Robi V4.1: 10), getrennt durch Leerzeichen. | API (`[0] * 10`, `int()`), Prompt 005 | – |
 | COM-07 | E | Der Server puffert den Bytestrom zeilenweise: mehrere Requests pro Paket und auf mehrere Pakete verteilte Requests werden korrekt verarbeitet. CR, LF und CRLF beenden je **genau eine** Zeile, auch wenn CR und LF in verschiedenen TCP-Paketen ankommen. | TCP-Eigenschaft, COM-02, Entscheid Prompt 005 (F-05) | |
 | COM-08 | E | Jeder **nicht-leere** Request wird mit genau einer Zeile beantwortet. **Unbekannte und fehlerhafte** Requests ergeben `ProtocolError` und werden mit **genau einer leeren Zeile** beantwortet; der Fehler wird protokolliert, der Zustand bleibt unverändert (W-04, Prompt 025). **Leere Zeilen** sind keine Requests und werden **nicht** beantwortet. Einzige Ausnahme von „eine Antwort pro Request“: überlange Zeilen (COM-14). | VB `receive`, Entscheide Prompt 005/025 | OQ-12 |
-| COM-09 | E | Höchstens eine Steuerverbindung gleichzeitig. | DOC4 §4.5, DOC1 | OQ-14 |
-| COM-10 | E | Inaktive Verbindungen werden nach ca. 1 Minute getrennt. | DOC4 §4.5, DOC1 | OQ-15 |
-| COM-11 | A | Nach dem Trennen (regulär oder durch Abbruch) ist RobiEmu ohne Neustart wieder für eine neue Verbindung bereit. | DOC4 §4.5, Testzyklus | |
-| COM-12 | A | Der Port ist konfigurierbar und wird angezeigt. | DOC1, AUF Screenshot | OQ-08 |
-| COM-13 | O | Protokollierung der Requests und Responses (Log-Ansicht bzw. Konsole) zur Fehlersuche. | API `protokollierung` (Analogie) | |
+| COM-09 | E | Höchstens eine Steuerverbindung gleichzeitig. Weitere Verbindungen werden **sofort geschlossen** und protokolliert. Sie verändern weder Verbindungsstatus noch Motor-Sollwerte der bestehenden Sitzung. Prüfen und Belegen erfolgen ohne `await` (R2). Umgesetzt in M8. | DOC4 §4.5, DOC1, Entscheid Prompt 028 (OQ-14) | – |
+| COM-10 | E | Inaktive Verbindungen werden nach **60 s** (konfigurierbar, `--tcp-timeout`) getrennt. Der Timer startet beim Verbindungsaufbau und wird **nur bei jedem vollständigen, nicht-leeren Request** zurückgesetzt, gültig oder ungültig. Leere Zeilen, unvollständige Fragmente und das Senden von Antworten setzen ihn nicht zurück. Regulärer Disconnect, Verbindungsabbruch, Timeout und Überlänge führen zu Motorstopp und Status `idle`. Umgesetzt in M8. | DOC4 §4.5, DOC1, Entscheid Prompt 028 (OQ-15) | – |
+| COM-11 | A | Nach dem Trennen (regulär oder durch Abbruch) ist RobiEmu ohne Neustart wieder für eine neue Verbindung bereit. Umgesetzt in M8 (getestet: 50 Verbindungen direkt nacheinander). | DOC4 §4.5, Testzyklus | |
+| COM-12 | A | Adresse standardmässig `127.0.0.1`, Port standardmässig **3000**, konfigurierbar (`--tcp-port`). Port 0 lässt das Betriebssystem einen freien Port wählen, der tatsächlich gebundene Port ist abfragbar und wird beim Start ausgegeben. Anzeige in der GUI folgt in M11. | DOC1, AUF Screenshot, Entscheid Prompt 028 (OQ-08) | – |
+| COM-13 | O | Protokollierung der Requests und Responses (Log-Ansicht bzw. Konsole) zur Fehlersuche. M8: Logger `robiemu.tcp` (Standardbibliothek). Verbindungen, Abweisungen, Fehler und ungültige Requests auf INFO/WARNING, jeder Request mit Antwort auf DEBUG. | API `protokollierung` (Analogie) | |
 | COM-14 | E | Maximale Länge einer Request-Zeile bzw. des unvollständigen Rests: **1024 Bytes ohne Zeilenende** (konfigurierbar). Bei Überschreitung: `LineTooLongError`. Gültige Zeilen **davor** im selben Datenblock werden noch beantwortet. Die überlange Zeile erhält **keine** Antwort; der Server verwirft den Puffer, protokolliert den Fehler, stoppt die Motoren und schliesst die Verbindung (Umsetzung M8). | Entscheid Prompt 025 (OQ-28), ADR-16 | – |
 | COM-15 | E | Befehlsnamen werden **unabhängig von Gross- und Kleinschreibung** akzeptiert (z. B. `DRIVE 10`). | Entscheid Prompt 025 (OQ-13) | – |
 | COM-16 | E | Parameterregeln: zusätzlicher Leerraum wird toleriert. Geschwindigkeiten sind Dezimalzahlen (`50`, `-10`, `50.0`, `1e1`); Begrenzung auf [-100, 100] und Rundung erfolgen **nur** im Model (MOT-06, Python-`round`). LED-Indizes sind Ganzzahlen (Zeile 0–3, Spalte 0–2). Fehlende, zusätzliche oder ungültige Parameter sowie `NaN`, `Infinity` und nicht darstellbare Zahlen ergeben `ProtocolError`. | Entscheid Prompt 025 (OQ-12) | COM-08 |
@@ -200,7 +206,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
 | NFR-01 | E | Implementierung in Python mit Type Hints und aussagekräftigen Docstrings. | AUF, P001 | OQ-22 |
-| NFR-02 | E | **Abnahmekriterium:** TCP-Antwortzeit **Median < 1 ms, p99 < 5 ms**, gemessen bei gleichzeitig laufender Simulation. Simulation, Server und GUI blockieren sich nicht gegenseitig. | RP (`sleep(1/1000)`), NBA, Entscheid Prompt 005 (F-06) | NFR-11 |
+| NFR-02 | E | **Abnahmekriterium:** TCP-Antwortzeit **Median < 1 ms, p99 < 5 ms**, gemessen bei gleichzeitig laufender Simulation. Simulation, Server und GUI blockieren sich nicht gegenseitig. **Stand M8 (Prompt 028, headless):** `getDistSensorValues` gemessen mit Median 1,18–1,30 ms. Diese Messung entstand unter Fremdlast (Korrektur Prompt 029). **Stand M8.1 (Prompt 029, ohne Fremdlast, 2 Läufe): erfüllt.** Alle Einzel-Request-Szenarien liegen bei Median ≤ 0,33 ms und p99 ≤ 0,76 ms, auch bei Trefferquote 0 % (Abfragen im 10-ms-Takt). Vorher-Stand ohne Fremdlast: Dauerabfragen 0,89–0,93 ms, 10-ms-Takt 1,03 ms ([`performance.md`](performance.md) §2). | RP (`sleep(1/1000)`), NBA, Entscheid Prompt 005 (F-06) | NFR-11 |
 | NFR-03 | E | Simulation in Echtzeit mit stabiler, ausreichend feiner Zeitauflösung (z. B. ≥ 50 Hz Physik), damit Schwellwertübergänge (Kanten, Streifen) nicht übersprungen werden. **Abnahmekriterium:** Abweichung der Simulationszeit von der Echtzeit **< 1 %**. | ENV-08, KOMP-03, Entscheid Prompt 005 (F-06) | NFR-11 |
 | NFR-10 | E | **Abnahmekriterium:** Zustands-Updates an den Browser mit Sollfrequenz **30 Hz**, im Durchschnitt **≥ 25 Updates/s**, bei gleichzeitig laufender Simulation. | Entscheid Prompt 005 (F-06) | NFR-11 |
 | NFR-11 | E | Performance-Tests gelten für den **lokalen Betrieb**, laufen **unter gleichzeitig laufender Simulation** und dokumentieren jeweils **Testumgebung** (Hardware, Betriebssystem, Python-Version), **Testdauer** und **Lastbedingungen** (Anzahl Clients, Request-Art und -Rate, Szene). | Entscheid Prompt 005 (F-06) | |

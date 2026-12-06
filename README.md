@@ -3,9 +3,10 @@
 Emulator für den Schulroboter **Robi** – Projektarbeit im OST-Modul
 *AI-Assisted Programming*.
 
-> **Status:** Meilenstein **M0** abgeschlossen: Projektgerüst und minimaler
-> Webserver (Startseite + WebSocket-Verbindungstest). Robotersimulation und
-> TCP-Schnittstelle folgen ab M1 (siehe
+> **Status:** M0–M8 abgeschlossen (Gerüst, Simulation, Befehlsschicht,
+> TCP-Protokoll, TCP-Server headless inkl. Optimierung M8.1). NFR-02 ist
+> erfüllt (siehe [`docs/performance.md`](docs/performance.md)). Die
+> Weboberfläche zeigt die Simulation erst ab M9 (siehe
 > [`docs/implementation_plan.md`](docs/implementation_plan.md)).
 
 ## Architektur in Kürze
@@ -15,7 +16,7 @@ MVC als lokal gehostete Webapp (Details: [`docs/architecture.md`](docs/architect
 - **Model** (`src/robiemu/model/`): Simulation in reinem Python (ab M1)
 - **View** (`src/robiemu/view/static/`): HTML, CSS, Vanilla JavaScript im Browser
 - **Controller** (`src/robiemu/controller/`): Web-Controller (FastAPI, WebSocket)
-  und TCP-Controller für die Robi-Steuerprogramme (ab M7)
+  und TCP-Controller für die Robi-Steuerprogramme (M7/M8)
 
 ## Projektstruktur
 
@@ -27,15 +28,18 @@ robiemu/
 │   ├── __main__.py              # Start: python -m robiemu
 │   ├── app.py                   # Composition Root
 │   ├── config.py                # Einstellungen, Kommandozeile
+│   ├── runtime.py               # Simulation in Echtzeit + TCP-Server (headless, M8)
+│   ├── realtime.py              # fester Zeitschritt gegen die Wanduhr
 │   ├── model/                   # Simulation: Geometrie, Szene, Robot, Kinematik, Kollision, Sensoren, Fassade
 │   ├── controller/
 │   │   ├── web/                 # FastAPI-App, WebSocket, Nachrichten
-│   │   └── tcp/                 # TCP-Schnittstelle (ab M7)
+│   │   └── tcp/                 # Protokoll, Sitzung, asyncio-TCP-Server (M7/M8)
 │   └── view/static/             # index.html, css/, js/
 ├── examples/headless_demo.py   # Simulation ohne Webserver (M6)
+├── benchmarks/                  # TCP-Performance-Messung (M8), Messszenen, Rohdaten
 ├── tests/
 │   ├── architecture/            # Abhängigkeitsregeln, Doctest-Pflicht
-│   ├── integration/             # Webserver, WebSocket, Programmstart
+│   ├── integration/             # Webserver, WebSocket, Programmstart, TCP-Server mit Original-RobiAPI
 │   └── test_prompt_diary_hook.py
 ├── docs/                        # Anforderungen, Architektur, ADRs, Kollisionsmodell, Pläne, Prompt-Tagebuch
 └── .claude/                     # Hook für das Prompt-Tagebuch
@@ -63,6 +67,78 @@ Beenden mit `Ctrl+C`. Auf der Startseite zeigt das Panel „Verbindung zum
 Server“, ob die WebSocket-Verbindung steht („verbunden“), welche
 Server-Version läuft und wie lange ein Ping hin und zurück dauert.
 
+## TCP-Server headless starten (M8) und mit der RobiAPI testen
+
+Bis M10 laufen Simulation und TCP-Server ohne Weboberfläche. Die Simulation
+rechnet in Echtzeit mit 100 Hz.
+
+**1. Server starten** (Terminal 1, im Projektverzeichnis, venv aktiv):
+
+```bash
+python -m robiemu --headless                       # 127.0.0.1:3000, Beispielszene
+python -m robiemu --headless --tcp-port 0          # freien Port wählen lassen (wird ausgegeben)
+python -m robiemu --headless --scene benchmarks/scenes/wall_contact.json --tcp-timeout 120
+```
+
+Die Ausgabe zeigt Adresse und Port, z. B.
+`RobiEmu (headless) TCP-Server läuft auf 127.0.0.1:3000, Physik 100 Hz`.
+Verbindungen, Abweisungen und Fehler erscheinen als Log-Zeilen.
+
+**2. Original-RobiAPI verbinden** (Terminal 2, im Ordner mit `RobiAPI.py`
+und `Verbindung.py`, z. B. `references/Robi4/Robi/`):
+
+```python
+from RobiAPI import RobiAPI
+
+robi = RobiAPI("localhost", 3000, protokollierung=True)   # Port angeben: Default der RobiAPI ist 2000
+robi.connect()                                             # Server-Log: "Steuerprogramm verbunden"
+```
+
+**3. Motorbefehle ausführen:**
+
+```python
+robi.drive(50)              # beide Motoren 50 %
+robi.turn(30)               # an Ort drehen
+robi.setLeftDriveSpeed(40)
+robi.setRightDriveSpeed(20)
+robi.stop()
+robi.setPatternLED(0, 0, True)
+```
+
+**4. Sensorwerte abfragen:**
+
+```python
+robi.getDistSensorValues()
+print(robi.sensorwerte)     # 10 Ganzzahlen: Boden 0/1, Distanz 2–9
+print(robi.readSensor(2))   # einzelner Wert
+```
+
+**5. Verbindung trennen:**
+
+```python
+robi.drive(50)
+robi.disconnect()           # Server stoppt die Motoren, Status wieder "idle"
+```
+
+Danach ist sofort eine neue Verbindung möglich. Eine zweite *gleichzeitige*
+Verbindung wird abgewiesen. Nach 60 s ohne Request trennt der Server die
+Verbindung. Den Server mit `Ctrl+C` beenden: Er gibt dann Laufzeit,
+Physikschritte und die Abweichung der Simulationszeit aus.
+
+## TCP-Performance messen
+
+```bash
+python benchmarks/tcp_performance.py --out benchmarks/results/messung.json
+```
+
+Startet pro Szenario einen eigenen Server-Prozess und misst die Antwortzeiten
+(Median, p95, p99, Maximum, Requests/s), die CPU-Auslastung, die Trefferquote
+des Sensor-Caches und die Simulationszeit gegenüber der Laufzeit. Die
+Rechenzeit im Model allein misst `python benchmarks/model_sensors.py
+[--stage O0…O5]`. Vor dem Messen prüfen, dass keine anderen RobiEmu-Prozesse
+laufen (`ps -ef | grep robiemu`). Ergebnisse und Auswertung:
+[`docs/performance.md`](docs/performance.md).
+
 ## Headless-Demo (ohne Webserver)
 
 Zeigt die Simulation im Terminal: Der Robi fährt auf eine Wand zu, bleibt an
@@ -80,8 +156,18 @@ pytest                               # Doctests, Unit-, Integrations- und Archit
 pytest -m e2e                        # End-to-End-Tests mit Steuerprogrammen (ab M12)
 ```
 
-`pytest` sammelt die Doctests in `src/` und im Hook unter `.claude/hooks/`
-automatisch (Konfiguration in `pyproject.toml`).
+`pytest` sammelt die Doctests in `src/`, `benchmarks/` und im Hook unter
+`.claude/hooks/` automatisch (Konfiguration in `pyproject.toml`).
+
+Die TCP-Kompatibilitätstests verwenden die unveränderte Original-`RobiAPI`
+(`RobiAPI.py`, `Verbindung.py`) aus `references/Robi4/Robi/`. Diese Dateien
+gehören dem Dozenten und sind **nicht** Teil des Repositories, sie müssen
+selbst dort abgelegt werden.
+- Fehlen sie, werden diese Tests als übersprungen gemeldet (`pytest -rs`
+  zeigt den Grund), alle anderen Tests laufen normal.
+- Sind sie verändert, schlägt ein Test mit dem abweichenden SHA-256 fehl.
+- Ein anderer Ablageort lässt sich mit `ROBIEMU_ROBI_DIR=/pfad pytest`
+  angeben.
 
 ## Prompt-Tagebuch
 

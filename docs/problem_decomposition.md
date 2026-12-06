@@ -95,7 +95,7 @@ RobiEmu
 │   │   ├── ƒ allowed_duration(state, profile, shapes, dt) → zulässige Zeit (Sampling + Bisektion)
 │   │   └── ƒ move / move_in_scene / overlaps – step(state, zulässige Zeit): Sollwerte bleiben, Encoder nur ausgeführt
 │   │
-│   ├── 1.6 Sensoren (sensors, characteristics) ✅ M5             → SEN-01..12
+│   ├── 1.6 Sensoren (sensors, characteristics) ✅ M5             → SEN-01..12  (M8.1: Sensor-Cache in der Fassade, exakte Vorfilter)
 │   │   ├── 1.6.0 Kennlinien (characteristics): DistanceCharacteristic(max_range, values_per_meter).value(d|None),
 │   │   │         FloorCharacteristic(white, black, green, threshold, overrides).value(color), is_dark;
 │   │   │         ƒ hex_to_rgb, luma, is_greenish                    PAR-01…05 (Annahmen)
@@ -120,17 +120,17 @@ RobiEmu
 │   │   ├── Command-Datentypen (frozen): Drive, Turn, SetLeftDriveSpeed, SetRightDriveSpeed, Stop, GetSensorValues, SetPatternLED
 │   │   └── ƒ execute(command, simulation) → Ergebnis (None | list[int])
 │   │
-│   ├── 2.2 TCP Controller (controller.tcp) – 2.2.1–2.2.3 ✅ M7b                      → COM-01..13, KOMP-*
+│   ├── 2.2 TCP Controller (controller.tcp) – 2.2.1–2.2.3 ✅ M7b, 2.2.4 ✅ M8/M8.1 → COM-01..13, KOMP-*
 │   │   ├── 2.2.1 Zeilentrenner: ƒ split_lines(rest, data, max_line_bytes) → (lines, rest)
 │   │   │         CR|LF trennen, leere Zeilen verwerfen, Länge begrenzen  → COM-07, COM-08, COM-14 (ADR-16)
 │   │   ├── 2.2.2 Protokoll-Parser: ƒ parse_request(line) → Command | ProtocolError  (line: nicht-leer, ohne Zeilenende)
 │   │   │         ├── ƒ parse_int (tolerant: "50.0" → 50)          ⚑ OQ-12
 │   │   │         └── ƒ parse_led_value ("True"/"false"/int)      → LED-02, W-05
 │   │   ├── 2.2.3 Antwort-Formatierung: ƒ format_response(result) → "...\r\n"  → COM-03/04/06
-│   │   └── 2.2.4 Sitzungsverwaltung (asyncio)
-│   │       ├── genau eine Verbindung, weitere abweisen             ⚑ OQ-14
-│   │       ├── Inaktivitäts-Timeout                                ⚑ OQ-15
-│   │       └── beim Trennen: stop + Status idle                     ⚑ OQ-15
+│   │   └── 2.2.4 Sitzungsverwaltung (asyncio): SessionSlot, ƒ answer_line, TcpServer (M8)
+│   │       ├── genau eine Verbindung, weitere abweisen             (OQ-14, M8: tcp.session)
+│   │       ├── Inaktivitäts-Timeout                                (OQ-15, M8: tcp.server)
+│   │       └── beim Trennen: stop + Status idle                     (OQ-15, M8: tcp.server)
 │   │
 │   └── 2.3 Web Controller (controller.web)
 │       ├── 2.3.1 HTTP: statische View ausliefern (index.html, js, css)
@@ -150,9 +150,10 @@ RobiEmu
 │
 └── 4 Runtime / Komposition (robiemu.app, robiemu.config, __main__)
     ├── 4.1 Konfiguration laden (Port, Takt, Profil, Startszene)     → COM-12, MOT-12
-    ├── 4.2 Echtzeit-Simulationsschleife (fester Zeitschritt)        → ENV-08, NFR-03
+    ├── 4.2 Echtzeit-Simulationsschleife (fester Zeitschritt) ✅ M8 (realtime, runtime) → ENV-08, NFR-03
     ├── 4.3 Snapshot-Broadcast an alle Browser (~30 Hz)
     └── 4.4 Start: FastAPI + TCP-Server in **einer** asyncio-Event-Loop  → NFR-02, KOMP-05
+              M8: Runtime headless (`--headless`); M10: dieselbe Runtime im lifespan (ADR-17)
 ```
 
 ## Unabhängigkeit der Teilprobleme

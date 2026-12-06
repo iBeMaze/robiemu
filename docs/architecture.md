@@ -42,7 +42,7 @@ flowchart LR
         RT["Runtime (app)<br/>Sim-Loop · Broadcast · Config"]
     end
 
-    SP -- "TCP :3000 ⚑OQ-08<br/>Textzeilen" --> TCP
+    SP -- "TCP :3000 (OQ-08)<br/>Textzeilen" --> TCP
     BR -- "HTTP GET /" --> WEB
     BR <-- "WebSocket /ws<br/>Snapshots ↓ · Aktionen ↑" --> WEB
     TCP --> CMD
@@ -86,7 +86,8 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 |-------|---------------|
 | `commands` | Gemeinsame Befehlsdatentypen (`Drive`, `Turn`, `SetLeftSpeed`, `SetRightSpeed`, `Stop`, `GetSensorValues`, `SetPatternLed`) und `execute(cmd, sim)`. Beide Controller verwenden diese eine Schicht (ADR-06). |
 | `tcp.protocol` | **Rein:** Zeilen aus dem Bytestrom lösen (`split_lines`, §3.2.1), Request → `Command` parsen (tolerant), Ergebnis → Antwortzeile formatieren. Unbekanntes → `ProtocolError` → leere Zeile (COM-08). Kein Socket, kein `asyncio`. |
-| `tcp.server` | asyncio-TCP-Server: Verbindungsannahme, Ein-Verbindungs-Regel, Inaktivitäts-Timeout, `stop` beim Trennen, Status an Simulation melden. Enthält keine Protokolllogik. |
+| `tcp.session` | **Rein (M8):** `SessionSlot` (Ein-Verbindungs-Regel, Prüfen + Belegen in einem Aufruf, R2; nur der Besitzer gibt frei) und `answer_line` (eine Zeile → genau eine Antwortzeile, Fehler → leere Zeile + Log). |
+| `tcp.server` | asyncio-TCP-Server (M8): Verbindungsannahme, Sitzung, Inaktivitäts- und Sende-Timeout, Abgabe nach N Requests (R4), Motorstopp und `idle` beim Trennen, kontrolliertes Herunterfahren. Enthält keine Protokoll-, Befehls- oder Simulationslogik (§3.2.2). |
 | `web.messages` | **Rein:** WebSocket-JSON ↔ `Command` bzw. UI-Aktion. Snapshot → JSON. |
 | `web.app` | FastAPI-App-Factory: statische Dateien, `/ws`-Endpunkt, Client-Verwaltung für Broadcast. |
 
@@ -110,10 +111,19 @@ nur die Zielposition. Ob die Position zulässig ist, entscheidet das Model.
 
 - `config`: Einstellungen (TCP-Port, HTTP-Port, Physik-Takt, Broadcast-Takt,
   Profil, Startszene, Timeout) mit Defaults, überschreibbar per CLI.
+- `realtime` (rein, M8): `FixedStepAccumulator`, also die fälligen Schritte mit
+  festem `dt` aus der vergangenen Wanduhrzeit. Bei Rückstau werden höchstens 10
+  Schritte nachgeholt, der Rest wird als `dropped` gezählt (ADR-04).
+- `runtime` (M8): `run_simulation_loop` (Sim-Loop gegen `time.monotonic`) und
+  `Runtime` (Simulation + Sim-Loop + TCP-Server, `start`/`stop`). Headless
+  läuft sie über `python -m robiemu --headless`. In M10 startet `app` **dieselbe**
+  `Runtime` im `lifespan` und ergänzt den Broadcast (ADR-17). Eine zweite
+  Runtime-Architektur gibt es nicht.
 - `app`: **Composition Root**. Erstellt Simulation, Web-App und TCP-Server
   und startet im FastAPI-`lifespan` die Simulationsschleife, den TCP-Server
   und den Broadcast als asyncio-Tasks.
-- `__main__`: `python -m robiemu [--tcp-port 3000] [--http-port 8000] [--scene …]`.
+- `__main__`: `python -m robiemu [--tcp-port 3000] [--http-port 8000] [--scene …]`;
+  mit `--headless` nur Simulation und TCP-Server (M8).
 
 ## 3. Schnittstellen
 
@@ -137,7 +147,7 @@ class Simulation:
     def set_right_speed(self, speed: float) -> None: ...
     def stop(self) -> None: ...
     def set_pattern_led(self, row: int, col: int, on: bool) -> None: ...   # Typen/Parsing im Controller (F-22, M7)
-    def sensor_values(self) -> list[int]: ...              # nach Index, Länge = Anzahl Sensoren
+    def sensor_values(self) -> list[int]: ...              # nach Index, Länge = Anzahl Sensoren (Sensor-Cache, M8.1)
 
     # Szene (nur Web); "robot" = Robi: verschieben (Achsmitte) und drehen (um Achse), nicht entfernen
     def move_object(self, object_id: str, x: float, y: float) -> None: ...      # m, Encoder unverändert
@@ -167,6 +177,30 @@ sensors, outline, wheels, collision_center, collision_radius, overlapping)`,
 `SensorReading(index, kind, value, origin, direction, distance, hit, ray_end,
 color)`. Trefferpunkte sind geometrisch (nicht aus gerundeten Werten), und
 Sensoren werden pro Snapshot genau einmal berechnet (`sensors.sense`).
+
+**Sensor-Cache (M8.1, Prompt 029, ADR-18):**
+- `sensor_values()` und `snapshot()` verwenden dieselben Messungen
+  (`Simulation._sensor_readings`), solange Pose (Gleichheit), Szene und
+  Profil (beide Identität) unverändert sind. Das sind genau die Eingaben von
+  `sensors.sense`. Das Profil ist zur Laufzeit fest, steht aber zur
+  Sicherheit im Schlüssel (Prompt 030).
+- Invalidierung automatisch bei Bewegung, Verschieben oder Drehen von Robi,
+  Hindernis oder Markierung, beim Entfernen, bei `reset` und `load_scene`.
+- Keine Neuberechnung bei Motorbefehlen, LEDs, Verbindung, Pause, Zeit allein
+  oder Blockade.
+- Keine zeitbasierte Gültigkeit, kein fachlicher Zustand, keine Änderung des
+  beobachtbaren Verhaltens. `sensor_cache_stats` dient nur der Messung.
+- Voraussetzung sind unveränderliche Szenen und Profile (F-30, vorgezogen;
+  Listen werden beim Erzeugen in Tupel umgewandelt).
+- Details: performance.md §2.5.
+
+**Exakte Vorfilter im Sensorpfad (M8.1):**
+- `geometry.bounding_box`, `in_box` (± `EPS`) und `ray_may_hit_box`
+  (Slab-Test, Rand 10⁻⁶ m) überspringen Formen, die sicher nicht getroffen
+  werden oder den Punkt sicher nicht enthalten.
+- Verwendet nur in `sensors.nearest_hit` und `environment.floor_color_at`.
+  Die Kollision ist unverändert.
+- Die Randwände werden pro Spielfeldgrösse zwischengespeichert (F-20).
 **Ausnahme für die Visualisierung (F-31):** Liegt der Ursprung eines
 Distanzsensors in oder auf einem Hindernis, gilt `value = 0`,
 `distance = 0.0` und `hit == ray_end == origin` (Sensorursprung, **nicht** der
@@ -264,7 +298,11 @@ Prompt 027).
 Die `RobiAPI` sendet streng abwechselnd, also immer nur einen Request vor der
 Antwort. Der Fall „gültige und überlange Requests im selben Block“ entsteht
 deshalb nur bei Raw-Clients. Ein Client, der auf eine Antwort wartet, erhält
-nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht.
+nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht. Liegen
+beim Schliessen noch ungelesene Client-Daten beim Server (Rest nach der
+überlangen Zeile), sendet der Kernel statt FIN ein RST. Der Client sieht dann
+`ConnectionResetError`, nachdem er die vorher gesendeten Antworten gelesen hat
+(gemessen in M8).
 
 **Abgedeckte Fälle** (Doctests oben; Prüfliste in test_strategy §4.1):
 
@@ -277,6 +315,59 @@ nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht.
 | leere Zeilen / nur Leerraum | verworfen, keine Antwort |
 | unvollständiger Request im Puffer | bleibt als `rest` erhalten |
 | Puffer > `max_line_bytes` | `LineTooLongError` |
+
+### 3.2.2 TCP-Sitzung (M8, Prompt 028)
+
+```text
+accept ─► _closing? ──ja──► schliessen (Herunterfahren)
+   │nein
+   ▼
+SessionSlot.try_acquire(token) ──nein──► Log, schliessen (Simulation unberührt, OQ-14)
+   │ja (ohne await, R2) → set_client_connected(True)
+   ▼
+┌► read(4096) mit Rest des Inaktivitäts-Timeouts ──Timeout──────────┐
+│     │ b"" (EOF) / OSError (Abbruch) ─────────────────────────────┤
+│  split_lines ──LineTooLongError──► complete_lines beantworten ────┤
+│     ▼                                                              │
+│  Zeilen vorhanden → Timer-Reset; je Zeile answer_line (synchron)   │
+│  alle N=4 Requests: write + drain (≤ Sende-Timeout) + sleep(0)    │
+└─ write + drain (Sende-Timeout ──► abort) ──────────────────────────┤
+                                                                     ▼
+finally: SessionSlot.release(token) → nur falls noch Besitzer:
+         set_client_connected(False)  (Motorstopp + idle), ohne await
+         danach Socket schliessen (geordnet, nach 1 s abort; bei Sende-Timeout/Fehler sofort abort)
+```
+
+- **Inaktivitäts-Timer (OQ-15):** Er startet beim Verbindungsaufbau und wird
+  **nur** zurückgesetzt, wenn ein Datenblock mindestens einen vollständigen,
+  nicht-leeren Request enthält (gültig oder ungültig, also eine fällige
+  Antwort). Leere Zeilen, unvollständige Fragmente und das Senden setzen ihn
+  nicht zurück.
+- **Antwortreihenfolge:** Alle Zeilen eines Blocks werden der Reihe nach
+  synchron beantwortet (R1). Die Antworten werden gesammelt und spätestens
+  nach N Requests geschrieben. Ein unvollständiger Rest beim Verbindungsende
+  wird nie ausgeführt.
+- **Sende-Timeout (1 s, konfigurierbar):** Ein Client, der nicht liest, füllt
+  die Puffer. `drain` wartet dann höchstens das Sende-Timeout, danach bricht
+  der Server die Verbindung ab (RST). Andere Tasks laufen in der Zwischenzeit
+  weiter.
+- **Verspäteter Cleanup:** Die Sitzung wird nur im `finally` ihres eigenen
+  Handlers freigegeben, und nur der Besitzer des Tokens kann freigeben. Eine
+  neue Verbindung kann den Platz erst danach belegen. Der Cleanup einer alten
+  Verbindung berührt sie also nicht.
+- **Herunterfahren (`TcpServer.close`):** `_closing` setzen, Port schliessen,
+  laufende Handler abbrechen, bis keiner mehr unfertig ist, dann
+  `wait_closed`. Handler, die erst danach starten (Verbindung im selben
+  Moment angenommen), schliessen sofort. Getestet für 0–15 Loop-Iterationen
+  zwischen Verbindung und Schliessen.
+- **Bekannte Einschränkung (asyncio 3.12):** Nimmt der Kernel eine
+  Verbindung an, deren Transport asyncio erst **nach** `Server.close()`
+  erzeugt, scheitert intern `Server._attach` (`assert`). Der Socket wird dann
+  erst von der Garbage Collection geschlossen (`ResourceWarning`). Es bleiben
+  weder Tasks noch dauerhaft offene Sockets übrig (Integrationstest).
+- **Logging:** Logger `robiemu.tcp`. INFO: Verbindung, Ende, Start/Stopp.
+  WARNING: Abweisung, Timeout, Überlänge, Abbruch, ungültiger Request. DEBUG:
+  jeder Request mit Antwort (COM-13).
 
 ### 3.3 WebSocket-Vertrag (Controller ↔ View)
 
@@ -382,7 +473,13 @@ flowchart TB
     (unveränderlich) und iteriert über eine **Kopie** der Client-Menge.
   - **R4:** Der TCP-Handler gibt nach spätestens N verarbeiteten Zeilen ohne
     Suspendierung mit `await asyncio.sleep(0)` ab. So können gepipelinte
-    Requests Sim-Loop und Broadcast nicht aushungern.
+    Requests Sim-Loop und Broadcast nicht aushungern. **N = 4**
+    (`Settings.tcp_yield_every`, Entscheid Prompt 029; in M8 vorläufig 16),
+    gezählt über Datenblöcke hinweg. Gemessen in M8 (mit langsamer
+    Sensorberechnung): Mit N = 16 wuchs der Loop-Abstand unter gepipelinter
+    Last bis 47 ms. Nach M8.1 liegt er für N = 4 und N = 16 bei ~10,6 ms.
+    N = 4 kostet bei gepipelinter Last 20–40 % Durchsatz, ohne Folgen für die
+    RobiAPI (performance.md §2.6).
 - **Langsame Browser (F-03, ADR-07):** Jeder WebSocket-Client hat eine
   Warteschlange der Grösse 1 („latest wins“) und einen eigenen Sender-Task.
   Der Broadcast legt nur ab (`put_nowait`, ohne `await`). Ein langsamer Client
@@ -413,7 +510,9 @@ robiemu/
 │   ├── __init__.py
 │   ├── __main__.py             # python -m robiemu
 │   ├── config.py               # Einstellungen + CLI
-│   ├── app.py                  # Composition Root, lifespan, Sim-Loop, Broadcast
+│   ├── app.py                  # Composition Root, lifespan (ab M10: startet Runtime + Broadcast)
+│   ├── runtime.py              # Sim-Loop + TCP-Server (M8 headless, M10 im lifespan)
+│   ├── realtime.py             # fester Zeitschritt gegen die Wanduhr (rein)
 │   ├── model/
 │   │   ├── __init__.py
 │   │   ├── geometry.py
@@ -431,6 +530,7 @@ robiemu/
 │   │   ├── tcp/
 │   │   │   ├── __init__.py
 │   │   │   ├── protocol.py
+│   │   │   ├── session.py      # Ein-Verbindungs-Regel, Antwort pro Zeile (rein)
 │   │   │   └── server.py
 │   │   └── web/
 │   │       ├── __init__.py
@@ -441,12 +541,13 @@ robiemu/
 │       ├── css/style.css
 │       └── js/{main,connection,scene_view,panels,interaction}.js
 ├── scenes/                     # vordefinierte Szenen (JSON) ⚑ OQ-19
+├── benchmarks/                 # Performance-Messskripte, Messszenen, Rohdaten (M8)
 ├── tests/
 │   ├── unit/                   # ergänzende Unit-Tests (Doctests liegen im Code)
 │   ├── integration/            # TCP mit Original-RobiAPI, WebSocket mit TestClient
 │   ├── e2e/                    # Steuerprogramme gegen laufenden Emulator (langsam)
 │   ├── architecture/           # Abhängigkeitsregeln (Model importiert keine Frameworks)
-│   ├── fixtures/robi_client/   # unveränderte Kopie RobiAPI.py, Verbindung.py, Sanduhr.py ⚑ OQ-27
+│   ├── fixtures/robi_client/   # (geplant) Kopie der Clientbibliothek ⚑ OQ-27; M8 lädt sie aus references/ (ADR-13)
 │   ├── fixtures/programs/      # Steuerprogramme aus den Notebooks (als .py) ⚑ OQ-01
 │   └── test_prompt_diary_hook.py
 ├── docs/
@@ -462,7 +563,7 @@ robiemu/
 | ~~W-03~~, OQ-05 Bodenkennlinie | `RobotProfile.floor_characteristic` (`characteristics.py`) | Semantik festgelegt (SEN-07/08); **M5:** weiss 100, schwarz 900, grün 700, Schwelle 400, Farbtonregel (Annahmen PAR-04/05) |
 | W-06 Drehrichtung | `RobotProfile.turn_positive_clockwise` | `True` (vorläufig festgelegt, Prompt 013; Validierung PAR-09) |
 | ~~OQ-07~~ Begrenzung, Dynamik | `robot.clamp_speed` | **festgelegt (Prompt 013):** begrenzen, Sollwerte sofort, keine Rampe |
-| OQ-08 Port | `config.tcp_port` | 3000 |
+| ~~OQ-08~~ Port | `config.tcp_port` | **festgelegt (Prompt 028):** 127.0.0.1:3000, Port 0 = automatisch |
 | ~~OQ-09~~ Kollision | `RobotProfile.collision_center/collision_radius`, `collision.move` | **festgelegt (Prompt 013/015/016), umgesetzt in M4:** Kreis um die Gehäusemitte, umschliesst Kontur und Räder; blockieren, Sollwerte bleiben, kein Tunneln (Bahnprüfung + Bisektion), Herauslösen, Encoder nur bei Bewegung |
-| OQ-14/15 Sitzung | `config` + `tcp.server` | zweite Verbindung abweisen, Timeout 60 s, stop beim Trennen |
+| ~~OQ-14/15~~ Sitzung | `config` + `tcp.session`/`tcp.server` | **festgelegt (Prompt 028), umgesetzt in M8:** zweite Verbindung sofort schliessen, Timeout 60 s (Reset nur bei vollständigen Requests), Sende-Timeout 1 s, Motorstopp + `idle` beim Trennen |
 | OQ-25 manuell vs. TCP | `web.app` | manuelle Fahrbefehle gesperrt, solange TCP verbunden |

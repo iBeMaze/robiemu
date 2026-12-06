@@ -86,8 +86,26 @@ Programme plausible Bewegungen ergeben (MOT-11).
 
 ### 4.2 TCP-Integration (mit Original-Client)
 
+**Umsetzung (M8, Prompt 028):** `tests/integration/test_tcp_server.py` und
+`test_headless.py`. Die echte `Runtime` (Sim-Loop 100 Hz + TCP-Server) läuft in
+einer eigenen Event-Loop in einem Hilfs-Thread. Die synchronen Clients
+(Original-`RobiAPI`, Raw-Sockets) laufen im Test-Thread, also ausserhalb der
+Server-Loop. Zustandsabfragen laufen threadsicher über die Server-Loop.
+`test_headless.py` startet `python -m robiemu --headless` als eigenen Prozess.
+Die `RobiAPI` wird unverändert aus `references/` geladen (SHA-256-Prüfung,
+OQ-27 / ADR-13, Prompt 029). Die Dateien liegen nicht im Repository.
+- **Fehlend:** Die Kompatibilitätstests werden mit Grund **übersprungen**.
+- **Vorhanden, aber verändert:** `test_reference_files.py` **schlägt fehl**
+  (Pfad, Ist- und Soll-Hash), die Kompatibilitätstests brechen mit derselben
+  Meldung ab.
+- **Alle übrigen Tests** laufen ohne die Dateien. Prüfbar mit
+  `ROBIEMU_ROBI_DIR=/nicht/vorhanden pytest`, Ergebnis in Prompt 029:
+  805 passed, 8 skipped. Hinweis:
+`Verbindung.receive()` liefert für die leere Antwort `"\r"` (liest bis LF,
+robi_api.md §2.2).
+
 - `RobiAPI.connect()` → Status `in use`. Bei `disconnect()` wechselt der
-  Status auf `idle`, und die Motoren stehen ⚑ OQ-15.
+  Status auf `idle`, und die Motoren stehen (OQ-15 geklärt).
 - Jede API-Methode wird einmal aufgerufen und erhält die erwartete Antwort.
   `getDistSensorValues` füllt `sensorwerte` ohne `IndexError` (W-01).
 - Unbekannter Befehl über Raw-Socket → leere Antwortzeile, der Client hängt
@@ -101,15 +119,54 @@ Programme plausible Bewegungen ergeben (MOT-11).
   geschlossen, der Server nimmt danach neue Verbindungen an (OQ-28 geklärt,
   Prompt 025). Gültige Requests davor im selben Datenblock werden noch
   beantwortet, die überlange Zeile nicht; Motoren gestoppt.
-- Zweite Verbindung → abgewiesen ⚑ OQ-14. Die erste funktioniert weiter.
+- Zweite Verbindung → abgewiesen (OQ-14 geklärt). Die erste funktioniert
+  weiter, Status und Motor-Sollwerte bleiben unverändert.
 - Abrupter Verbindungsabbruch → der Server bleibt bereit für eine neue
   Verbindung.
 - **Last:** 5000 Requests ohne Pause → alle beantwortet. Die mittlere
   Antwortzeit wird gemessen und **berichtet**, nicht geschätzt (NFR-02).
-- Inaktivitäts-Timeout mit kurzem, konfiguriertem Wert (z. B. 0,5 s).
+  M8: `benchmarks/tcp_performance.py`, Ergebnisse in `performance.md`.
+- Inaktivitäts-Timeout mit kurzem, konfiguriertem Wert (0,5 s). Zusätzlich:
+  Requests setzen den Timer zurück, leere Zeilen und Fragmente nicht.
 - **Nebenläufigkeit (F-02):** zwei **gleichzeitige** Verbindungsversuche →
-  genau einer wird angenommen (R2). Gepipelinte Requests (5000 in einem Paket)
-  bei laufender Sim-Loop → die Echtzeitabweichung bleibt im Rahmen von NFR-03 (R4).
+  genau einer wird angenommen (R2). Gepipelinte Requests (120'000 `stop` am
+  Stück) bei laufender Sim-Loop → Simulationszeit ≥ 80 % der Wanduhrzeit,
+  Loop-Abstand < 100 ms (R4).
+- **Ergänzt in M8:**
+  - Überlange unvollständige Zeile (1024 Bytes Rest noch erlaubt, 1025 schliesst)
+  - Abbruch mit unvollständigem Request im Puffer (wird nicht ausgeführt)
+  - 50 Verbindungen direkt nacheinander (COM-11)
+  - nicht lesender Client (Sende-Timeout, Sim-Loop läuft weiter)
+  - kontrolliertes Herunterfahren mit aktiver Sitzung (keine Tasks, keine
+    offenen Sockets, Port geschlossen)
+  - Schliessen in jeder Phase der Verbindungsannahme (0–15 Loop-Iterationen)
+  - asyncio-Grenzfall „Annahme während `close()`“ ohne dauerhaftes Socket-Leck
+  - Headless-Prozess mit Szenendatei, SIGINT und SIGTERM (hängt der Prozess,
+    wird er getötet; Lehre aus Prompt 029: verwaiste Server verfälschten
+    Messungen)
+- **Ergänzt in M8.1 (Prompt 029):**
+  - Alle Antworten vor einer überlangen Zeile kommen auch bei 20'000
+    Requests im Block an (fachliche Anforderung hinter Mutation S9).
+  - `tests/unit/test_sensor_cache.py`: Aufrufe von `sense()` werden gezählt.
+    Geprüft werden Wiederholung, Abfrage + Snapshot, Bewegung, manuelles
+    Verschieben und Drehen, Hindernis entfernen/verschieben/drehen,
+    Markierung, Reset, Szenenwechsel, Pause, Blockade, Zeit ohne
+    Posenänderung, keine Invalidierung durch Motor/LED/Verbindung, zufällige
+    Aktionsfolge mit und ohne Cache gleich, Unveränderlichkeit von Snapshots,
+    F-30.
+  - `tests/unit/test_sensors.py`: Vorfilter ergeben identische Ergebnisse
+    (Zufallspunkte, Ränder, Ecken, Tangenten, Treffer genau bei
+    `max_range`, nicht normierte Richtungen).
+- **Ergänzt bei der Prüfung vor dem Commit (Prompt 030):**
+  - Vorfilter auch bei **gedrehten** Polygonen gleich: Sensor auf Kante und
+    Ecke, Strahl entlang einer Kante (±EPS/2), schräg auf Ecken, schräge
+    Kreistangenten (±EPS/4).
+  - Profil im Cache-Schlüssel (simulierter Profilwechsel) und Profil aus
+    Listen bleibt unverändert.
+  - Prozesse werden in jedem Fehlerfall beendet (`test_headless.py`):
+    stumm hängender Start → Wächter-Timer tötet den Prozess, Exception beim
+    Auswerten → Prozess getötet, Signal ignoriert → `_stop` tötet. Gleiches
+    Muster in `test_startup.py` und `benchmarks/tcp_performance.py`.
 
 ### 4.3 Web-Integration
 
@@ -173,7 +230,8 @@ nicht bei jedem Testlauf ⚑ OQ-01 (Programmliste).
   - von `dataclass` generierte Methoden (nicht im Quelltext)
   - reine I/O-Einstiegspunkte ohne Business-Logik, als Module in der
     Ausnahmeliste des Tests mit Begründung: `controller/web/app.py`
-    (FastAPI-Routen), `app.py`, `__main__.py`, später `controller/tcp/server.py`
+    (FastAPI-Routen), `app.py`, `__main__.py`, `controller/tcp/server.py`
+    (M8, Logik in `tcp/session.py`), `runtime.py` (M8, Logik in `realtime.py`)
   Diese werden durch Integrationstests abgedeckt.
 - Testabdeckung wird gemessen (`pytest --cov`, falls `pytest-cov` gewünscht),
   aber nicht als Selbstzweck optimiert.

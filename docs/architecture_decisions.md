@@ -9,8 +9,8 @@
 |-----|-------|--------|
 | ADR-01 | MVC als lokal gehostete Webapp | festgelegt (Prompt 003) |
 | ADR-02 | FastAPI + uvicorn, eine asyncio-Event-Loop ohne Threads | Teil festgelegt, Teil vorgeschlagen; präzisiert (Review F-02/F-06) |
-| ADR-03 | TCP-Server mit `asyncio.start_server` in derselben Loop | vorgeschlagen |
-| ADR-04 | Echtzeit-Simulation mit festem Zeitschritt | vorgeschlagen |
+| ADR-03 | TCP-Server mit `asyncio.start_server` in derselben Loop | umgesetzt in M8 (Prompt 028); Start im `lifespan` ab M10 |
+| ADR-04 | Echtzeit-Simulation mit festem Zeitschritt | umgesetzt in M8 (Prompt 028, `realtime`, `runtime`) |
 | ADR-05 | Model ohne Framework-Abhängigkeiten, Uhr von aussen | festgelegt (Prompt 003) / Umsetzung vorgeschlagen |
 | ADR-06 | Gemeinsame Befehlsschicht für beide Controller | umgesetzt in M7a (Prompt 025) |
 | ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen; ergänzt um Zustellung pro Client (F-03) |
@@ -19,10 +19,12 @@
 | ADR-10 | Szenen als JSON-Dateien | vorgeschlagen |
 | ADR-11 | Kollision mit Kreis als Robi-Footprint | **festgelegt** (Verhalten Prompt 013, Details Prompt 015, Kreis um Gehäusemitte Prompt 016); umgesetzt in M4 |
 | ADR-12 | pytest als Testrunner (inkl. Doctests) | vorgeschlagen |
-| ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
+| ADR-13 | Original-Clientbibliothek als Test-Fixture | **festgelegt (Prompt 029, OQ-27):** nicht im Repository; aus `references/` mit SHA-256-Prüfung (fehlend → übersprungen, abweichend → fehlgeschlagen) |
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
 | ADR-15 | SI-Einheiten und mathematisches Koordinatensystem im Model | festgelegt (Prompt 005); Dokumente nachziehen in Paket 4 |
 | ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | **festgelegt** (Prompt 025), umgesetzt in M7b |
+| ADR-17 | Eine Runtime für headless (M8) und Webapp (M10) | vorgeschlagen (Prompt 028), umgesetzt in M8 |
+| ADR-18 | Zustandsabhängiger Sensor-Cache in der Fassade | vorgegeben (Prompt 029), umgesetzt in M8.1 |
 
 ---
 
@@ -75,6 +77,10 @@
   zu komplex).
 - **Konsequenzen:** Der Lebenszyklus von TCP-Server und Web-App ist
   gekoppelt: Beide starten und stoppen zusammen.
+- **Umsetzung (M8, Prompt 028):** `controller/tcp/server.py` (`TcpServer`) mit
+  reiner Sitzungslogik in `controller/tcp/session.py`. Lebenszyklus, Timer und
+  Herunterfahren: architecture.md §3.2.2. Bis M10 startet `Runtime` den Server
+  headless (ADR-17).
 
 ## ADR-04 – Echtzeit-Simulation mit festem Zeitschritt
 
@@ -94,6 +100,11 @@
   kommt, z. B. in `pendeln`).
 - **Konsequenzen:** Bei Überlast wird die Anzahl Aufholschritte pro Tick
   begrenzt, damit die Loop nicht hängen bleibt.
+- **Umsetzung (M8, Prompt 028):** `realtime.FixedStepAccumulator` (rein,
+  höchstens 10 Aufholschritte pro Durchlauf, Rest als `dropped` gezählt) und
+  `runtime.run_simulation_loop` (wartet mit `asyncio.sleep` bis zum nächsten
+  fälligen Schritt). Gemessen unter TCP-Last: Abweichung ≤ 0,3 % bei Läufen
+  ≥ 3 s, keine verworfene Zeit (performance.md §1.3).
 
 ## ADR-05 – Model ohne Framework-Abhängigkeiten, Uhr von aussen
 
@@ -267,6 +278,20 @@
   `references/`.
 - **Konsequenzen:** Code des Dozenten liegt im Repo ⚑ OQ-27 (ist das in
   Ordnung?).
+- **Stand M8 (Prompt 028):** Die Integrationstests laden `RobiAPI.py` und
+  `Verbindung.py` **unverändert aus `references/Robi4/Robi/`** und prüfen
+  vorher die SHA-256-Hashes. Fehlen die Dateien oder weichen sie ab, werden
+  die Kompatibilitätstests mit Grund als **übersprungen** gemeldet. Eine
+  Kompatibilitätsabnahme gilt nur nach tatsächlicher Ausführung. Eine Kopie ins
+  Repository (OQ-27) ist weiterhin offen.
+- **Entscheid (Prompt 029, OQ-27):** Keine Kopie im Repository. Die Dateien
+  bleiben unter `references/` (per `.gitignore` ausgeschlossen) und werden nicht
+  veröffentlicht. Fehlend → Kompatibilitätstests übersprungen. Vorhanden, aber
+  verändert → `test_original_reference_files_are_unchanged` schlägt mit
+  Pfad, Ist- und Soll-Hash fehl, die Kompatibilitätstests brechen ab. Alle
+  anderen Tests laufen ohne die Dateien. `ROBIEMU_ROBI_DIR` überschreibt den
+  Ort (Prüfung ohne `references/`). `test_reference_files_are_not_tracked_by_git`
+  verhindert ein versehentliches Committen.
 
 ## ADR-14 – Entwurf top-down, Implementierung bottom-up
 
@@ -368,3 +393,55 @@
     deshalb nur bei Raw-Clients. Ein Client, der auf eine Antwort wartet, erhält
     nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht.
 
+## ADR-17 – Eine Runtime für headless (M8) und Webapp (M10)
+
+- **Kontext:** M8 braucht einen separat startbaren TCP-Server mit laufender
+  Simulation (100 Hz) für Integrationstests und Messungen. Die Integration in
+  den FastAPI-`lifespan` folgt erst in M10. Eine zweite, dauerhafte
+  Runtime-Architektur soll nicht entstehen (Prompt 028).
+- **Entscheidung (Vorschlag):** `robiemu.runtime.Runtime` bündelt Simulation,
+  Sim-Loop (`run_simulation_loop`) und `TcpServer` mit `start()`/`stop()`.
+  `python -m robiemu --headless` startet sie direkt (`run_headless`,
+  SIGINT/SIGTERM beenden kontrolliert und geben die Zeitstatistik aus). In M10
+  startet `app.create_app` **dieselbe** `Runtime` im `lifespan` und ergänzt nur
+  den Broadcast-Task.
+- **Begründung:** Integrationstests und Messungen in M8 laufen auf genau der
+  Laufzeitumgebung, die M10 weiterverwendet. Es gibt keinen Wegwerf-Code.
+- **Alternativen:** Eigenes Startskript unter `examples/` (zweite Runtime,
+  später doppelt zu pflegen); TCP-Server schon jetzt im `lifespan` (vorgezogenes
+  M10, nicht verlangt).
+- **Konsequenzen:** `runtime.py` ist ein I/O-Einstiegspunkt (Doctest-Ausnahme).
+  Die reine Zeitlogik liegt in `realtime.py`. `Runtime.stop()` beendet zuerst
+  den TCP-Server (Motorstopp), dann die Sim-Loop.
+
+## ADR-18 – Zustandsabhängiger Sensor-Cache in der Fassade
+
+- **Kontext:** NFR-02. Eine Sensorabfrage kostete im Model 0,8–0,9 ms (ohne
+  Fremdlast), auf E-Kernen 1,6 ms. `snapshot()` berechnete die Sensoren
+  zusätzlich ein zweites Mal. Vorgaben aus Prompt 029: keine zeitbasierte
+  Gültigkeit, keine veralteten Werte, `sensors.sense` bleibt rein, keine
+  Transportlogik im Model, keine Änderung des beobachtbaren Verhaltens.
+- **Entscheidung:** `Simulation._sensor_readings()` speichert das Ergebnis von
+  `sense()` zusammen mit dem Schlüssel `(pose, scene, profile)`. Die Pose wird
+  über Gleichheit verglichen, Szene und Profil über Identität (Profil im
+  Schlüssel seit Prompt 030). `sensor_values()` und
+  `snapshot()` verwenden diese Methode. Dazu kommen exakte Vorfilter im
+  Sensorpfad (Bounding Boxes) und Randwände, die pro Spielfeldgrösse
+  zwischengespeichert werden (F-20).
+- **Begründung:** Ein Schlüssel aus genau den Eingaben von `sense()` kann nicht
+  veralten und braucht keine Invalidierungsaufrufe in jeder Methode, die
+  später vergessen werden könnten. Identität statt Gleichheit der Szene ist
+  billig und sicher (eine gleiche, neue Szene rechnet nur unnötig neu).
+- **Alternativen:**
+  - Explizite Invalidierung in jeder verändernden Methode (fehleranfällig).
+  - Zeitbasierter Cache (verboten, veraltete Werte).
+  - Vorberechnung nach jedem Physikschritt (kostet CPU auch ohne Abfragen).
+  - Tiefer Szenenvergleich (teuer).
+- **Konsequenzen:**
+  - Setzt unveränderliche Szenen und Profile voraus, deshalb F-30 vorgezogen
+    (`Scene` und `Polygon` wandeln Listen in Tupel um, seit Prompt 030 auch
+    `RobotProfile` und `FloorCharacteristic`).
+  - Der Cache ist kein fachlicher Zustand. `sensor_cache_stats` dient nur der
+    Messung.
+  - Der Broadcast in M10 nutzt dieselben Messungen.
+  - Ergebnis: Neuberechnung 128–166 µs, Treffer 0,3 µs (performance.md §2.3).

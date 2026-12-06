@@ -4147,3 +4147,931 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 ### Manuelle Verifikation durch den Benutzer
 
 _ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 028 – M8 TCP-Server, headless Runtime, Integrationstests und Performance-Messung
+
+<!-- prompt-meta: {"number": 28, "sha256": "3634477594e34b765beafeefa083cc5aea97b669c5ae6334c6f3bbbfcb7eb7e3", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T12:05:33+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 12:05:33 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M7a und M7b wurden unabhängig anhand des GitHub-Commits dee522a9f8043815e37d04dad00df070e86b35aa überprüft und werden freigegeben.
+
+Es wurden keine neuen blockierenden Findings festgestellt. Die FastAPI-Warnung bleibt dokumentiert und wird nicht unterdrückt.
+
+Beginne mit M8 gemäss implementation_plan.md, problem_decomposition.md, architecture.md und test_strategy.md §4.2.
+
+**Ziel**
+
+Implementiere einen funktionsfähigen TCP-Server, über den die unveränderte Original-RobiAPI mit der Simulation kommunizieren kann.
+
+**Implementierung**
+
+Erstelle controller/tcp/server.py.
+
+Verwende:
+- asyncio.start_server
+- controller/tcp/protocol.py
+- controller/commands.py
+- model/simulation.py
+
+Keine doppelte Protokoll-, Befehls- oder Simulationslogik.
+
+Der TCP-Server übernimmt ausschliesslich Netzwerkkommunikation, Sitzungsverwaltung, Request-Verarbeitung und Verbindungsstatus.
+
+**Festlegungen zu den offenen Fragen**
+
+OQ-08:
+- Standardadresse 127.0.0.1.
+- Standardport 3000.
+- TCP-Port konfigurierbar.
+- Port 0 für automatische Vergabe unterstützen.
+- Der tatsächlich gebundene Port muss abfragbar sein.
+
+OQ-14:
+- Maximal ein TCP-Client gleichzeitig.
+- Weitere Verbindungen sofort schliessen und protokollieren.
+- Eine abgewiesene Verbindung darf weder den Verbindungsstatus noch die Motor-Sollwerte des bestehenden Clients verändern.
+- Prüfung und Belegung der Sitzung ohne await dazwischen, gemäss R2.
+
+OQ-15:
+- Inaktivitäts-Timeout standardmässig 60 Sekunden, konfigurierbar.
+- Definiere und dokumentiere eindeutig, wann der Inaktivitäts-Timer zurückgesetzt wird.
+- Regulärer Disconnect, Verbindungsabbruch und Timeout führen zum Motorstopp.
+- Der Verbindungsstatus wechselt auf idle.
+- Nach dem Trennen muss sofort wieder eine neue Verbindung möglich sein.
+
+**Request-Verarbeitung**
+
+- Requests mit reader.read() entgegennehmen.
+- split_lines() für die Fragmentierung verwenden.
+- parse_request(), execute() und format_response() verwenden.
+- Jeden nicht-leeren Request in der richtigen Reihenfolge beantworten.
+- ProtocolError führt zu genau einer leeren Antwortzeile und einem Log-Eintrag.
+- Fehlerhafte Requests verändern den Simulationszustand nicht.
+- Bei LineTooLongError zuerst alle complete_lines beantworten.
+- Die überlange Zeile und alle nachfolgenden Daten verwerfen.
+- Anschliessend Motoren stoppen und Verbindung schliessen.
+- Verbindungsabbrüche während des Lesens oder Schreibens robust behandeln.
+- Keine unvollständigen Requests ausführen.
+- Keine Debug-Ausgaben innerhalb der Protokollantworten.
+
+**Nebenläufigkeit und Ressourcenverwaltung**
+
+- Sämtliche Model-Zugriffe erfolgen synchron innerhalb derselben Event-Loop.
+- Keine zusätzlichen Threads für die Simulation.
+- Keine await-Aufrufe innerhalb zusammengehöriger Model-Zustandsänderungen.
+- R2 und R4 aus architecture.md berücksichtigen.
+- Nach spätestens 16 verarbeiteten Requests explizit mit asyncio.sleep(0) an andere Tasks abgeben. Der Wert ist vorläufig und anhand der Messungen zu beurteilen.
+- Sende-Timeout vorläufig 1 Sekunde, konfigurierbar.
+- Auch ein Client, der keine Antworten mehr liest, darf den Server nicht dauerhaft blockieren.
+- Server und aktive Verbindungen müssen kontrolliert beendet werden können.
+- Cleanup auch bei Cancellation und Exceptions sicherstellen.
+- Ein verspäteter Cleanup einer alten Verbindung darf eine neue Verbindung nicht beeinflussen.
+- Logging mit der Python-Standardbibliothek.
+
+**Konfiguration**
+
+Erweitere config.py um die notwendigen TCP-Einstellungen.
+
+Die vorhandene HTTP-Konfiguration und der bestehende Webserver müssen weiterhin funktionieren.
+
+Die endgültige Integration des TCP-Servers und der Simulationsschleife in den FastAPI-Lifespan erfolgt erst in M10.
+
+Erstelle für M8 einen separat startbaren TCP-Server bzw. ein einfaches Headless-Startskript, welches eine Simulation mit 100 Hz betreibt. Verwende diese Laufzeitumgebung auch für die Integrationstests und Performance-Messungen.
+
+Vermeide eine zweite dauerhafte Runtime-Architektur, die später mit M10 konkurriert.
+
+**Integrationstests**
+
+Führe die vollständige Fallliste aus test_strategy.md §4.2 aus.
+
+Insbesondere:
+
+- Verbindung mit der unveränderten Original-RobiAPI aus references/.
+- Alle unterstützten API-Methoden tatsächlich aufrufen.
+- getDistSensorValues liefert genau zehn Ganzzahlen.
+- setPatternLED und setPatternLEDColor.
+- Fragmentiertes CRLF ohne Antwortverschiebung.
+- Byteweise fragmentierte Requests.
+- Mehrere Requests in einem Datenblock.
+- Leere Zeilen.
+- Unbekannte und ungültige Requests.
+- Überlange Requests, auch mit vorangehenden gültigen Requests.
+- Überlange unvollständige Zeilen.
+- Regulärer Disconnect.
+- Abrupter Verbindungsabbruch.
+- Motorstopp bei Disconnect, Timeout und Protokoll-Längenüberschreitung.
+- Zweite Verbindung abweisen.
+- Zwei gleichzeitige Verbindungsversuche.
+- Erneute Verbindung nach Fehlern.
+- Inaktivitäts-Timeout mit verkürztem Testwert.
+- Langsamer oder nicht lesender Client.
+- Kontrolliertes Herunterfahren ohne verbleibende Tasks oder offene Sockets.
+
+Die synchrone Original-RobiAPI muss in einem separaten Prozess oder ausserhalb der Server-Event-Loop ausgeführt werden.
+
+Verändere keine Original-Referenzdateien.
+
+Falls Referenzen auf einem anderen System fehlen, müssen die entsprechenden Tests ausdrücklich als übersprungen erkennbar sein. Eine vollständige Kompatibilitätsabnahme darf nur nach tatsächlicher Ausführung mit der Original-RobiAPI gemeldet werden.
+
+**Performance-Messungen**
+
+Führe die Messungen gemäss NFR-02 und NFR-11 bei gleichzeitig laufender Simulation aus.
+
+Abnahmekriterien:
+- Median der TCP-Antwortzeit < 1 ms.
+- p99 < 5 ms.
+
+Miss mindestens:
+- 5000 Motorbefehle.
+- 5000 Sensorabfragen.
+- Gepipelinte Requests.
+- Freie und mechanisch blockierte Bewegung.
+- Auswirkungen der TCP-Last auf die Simulationszeit.
+
+Dokumentiere:
+- Hardware, Betriebssystem und Python-Version.
+- Szene und Anzahl Hindernisse.
+- Anzahl Clients.
+- Request-Anzahl und Request-Art.
+- Testdauer.
+- Median, p95, p99 und Maximum.
+- Requests pro Sekunde.
+- Simulationszeit gegenüber tatsächlicher Laufzeit.
+
+Unterscheide klar zwischen der TCP-Performance-Abnahme in M8 und der späteren kombinierten TCP-, WebSocket- und Runtime-Abnahme in M10.
+
+Falls die Anforderungen nicht erfüllt werden, dokumentiere die tatsächlichen Ergebnisse und analysiere die Ursache. Keine erfundenen oder geschätzten Messwerte als Resultate ausgeben.
+
+**Manueller Funktionstest**
+
+Erstelle eine kurze Anleitung im README, wie ich:
+1. Den Headless-TCP-Server starte.
+2. Die Original-RobiAPI verbinde.
+3. Motorbefehle ausführe.
+4. Sensorwerte abfrage.
+5. Die Verbindung trenne.
+
+**Vorgehen**
+
+Stelle zuerst die Problemzerlegung, Klassen, Funktionssignaturen und den Lebenszyklus einer TCP-Sitzung vor.
+
+Implementiere anschliessend bottom-up gemäss CLAUDE.md.
+
+Ergänze Doctests für reine Business-Logik und Integrationstests für Netzwerkkommunikation und asynchrone Abläufe.
+
+Aktualisiere Requirements, ADRs, offene Fragen und Implementierungsplan entsprechend den tatsächlichen Ergebnissen.
+
+Führe sämtliche Tests mit pytest und pytest . sowie die Integritätsprüfung des Prompt-Tagebuchs aus.
+
+Dokumentiere alle tatsächlichen Ergebnisse, Fehler, Mutationen und Erkenntnisse.
+
+Beginne noch nicht mit M9 oder M10. Verändere die bestehende Weboberfläche nicht. Erstelle noch keinen Commit.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M7a/M7b sind freigegeben. M8 umsetzen:
+- `controller/tcp/server.py` mit `asyncio.start_server`, ohne doppelte
+  Protokoll-, Befehls- oder Simulationslogik.
+- Festlegungen: OQ-08 (127.0.0.1:3000, Port 0, Port abfragbar), OQ-14 (ein
+  Client, weitere sofort schliessen, R2), OQ-15 (Timeout 60 s, Reset-Regel
+  definieren, Motorstopp und `idle`, sofort neu verbindbar).
+- Request-Verarbeitung inkl. `LineTooLongError`. R2/R4 (Abgabe nach 16
+  Requests, vorläufig), Sende-Timeout 1 s, kontrolliertes Herunterfahren.
+- Headless-Laufzeit mit 100 Hz, die später nicht mit M10 konkurriert.
+- Integrationstests §4.2 mit der unveränderten Original-RobiAPI, Messungen
+  nach NFR-02/NFR-11, README-Anleitung.
+- Kein M9/M10, Weboberfläche unverändert, kein Commit.
+
+### Umsetzung durch die KI
+
+**Entwurf vorgestellt** (Teilprobleme, Klassen, Signaturen, Lebenszyklus
+der Sitzung), danach bottom-up umgesetzt:
+
+1. `config.py`: TCP-Port, Timeouts, Zeilenlänge, `tcp_yield_every`, Physik-Takt,
+   `--headless`, `--tcp-port`, `--tcp-timeout`, `--scene`.
+2. `controller/tcp/session.py` (rein, Doctests): `SessionSlot` (Prüfen und
+   Belegen in einem Aufruf, nur der Besitzer gibt frei) und `answer_line`.
+3. `realtime.py` (rein, Doctests): `FixedStepAccumulator` (höchstens 10
+   Aufholschritte, Rest als `dropped`).
+4. `controller/tcp/server.py`: `TcpServer` (Lebenszyklus siehe
+   architecture.md §3.2.2).
+5. `runtime.py`: `run_simulation_loop`, `Runtime`, `run_headless` (SIGINT und
+   SIGTERM beenden kontrolliert und geben die Zeitstatistik aus). Neu ADR-17:
+   M10 startet dieselbe `Runtime` im `lifespan`.
+6. `__main__.py`: `--headless`. Ohne die Option startet der Webserver wie
+   bisher.
+
+**Definition des Inaktivitäts-Timers (OQ-15):** Er startet beim
+Verbindungsaufbau und wird nur bei Datenblöcken mit mindestens einem
+vollständigen, nicht-leeren Request zurückgesetzt. Leere Zeilen, Fragmente
+und das Senden zählen nicht.
+
+**Tests:**
+- `tests/integration/conftest.py`: Runtime in eigenem Loop-Thread, Original-RobiAPI aus
+  `references/` mit SHA-256-Prüfung, sonst Skip mit Grund.
+- `test_tcp_server.py`: 47 Tests, alle Fälle aus §4.2 und Prompt 028.
+- `test_headless.py`: echter Prozess, Szenendatei, SIGINT/SIGTERM.
+
+**Messung:**
+- `benchmarks/tcp_performance.py`: Server und Client in getrennten Prozessen,
+  8 Szenarien, 2 Durchläufe.
+- `docs/performance.md`: Umgebung, Ergebnisse, Ursachenanalyse und ein
+  Vergleich N = 16/4/1.
+
+**Dokumente:** requirements (COM-09…13, NFR-02), open_questions (OQ-08/14/15
+geklärt), ADR-03/04/13 nachgeführt, ADR-17 neu, architecture (§2.2, §2.4,
+§3.2.2 neu, §4 R4, §5, §6), robi_api (Port, Emulator vs. Original-Robi),
+test_strategy (§4.2, §7), problem_decomposition, implementation_plan (M8 ⚠️),
+README (Status, Anleitung, Messung). `pyproject.toml`: `benchmarks` in
+`testpaths`, damit `pytest` und `pytest .` gleich viel sammeln.
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/controller/tcp/server.py`,
+  `src/robiemu/controller/tcp/session.py`, `src/robiemu/runtime.py`,
+  `src/robiemu/realtime.py`, `tests/integration/conftest.py`,
+  `tests/integration/test_tcp_server.py`, `tests/integration/test_headless.py`,
+  `benchmarks/tcp_performance.py`, `benchmarks/scenes/wall_contact.json`,
+  `benchmarks/results/m8_run1.json`, `benchmarks/results/m8_run2.json`,
+  `docs/performance.md`
+- Geändert: `src/robiemu/config.py`, `src/robiemu/__main__.py`,
+  `tests/architecture/rules.py` (Doctest-Ausnahmen `controller/tcp/server.py`,
+  `runtime.py`), `pyproject.toml`, `README.md`, `docs/requirements.md`,
+  `docs/open_questions.md`, `docs/architecture_decisions.md`,
+  `docs/architecture.md`, `docs/robi_api.md`, `docs/test_strategy.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/prompt_diary.md`
+- **Nicht** geändert: Weboberfläche (`view/`, `controller/web/`), `app.py`,
+  Model, Referenzdateien (SHA-256 vorher/nachher identisch).
+
+### Tests und Testergebnisse
+
+Umgebung: Linux 7.3.3 (Fedora), i7-1360P, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- **Endstand:** `pytest` → `774 passed, 1 warning in 47.43s` (`-rs`: keine
+  Skips); `pytest .` → `774 passed, 1 warning in 46.32s`. Die Warnung ist
+  die bekannte FastAPI/OpenTelemetry-Warnung. `--verify` → `OK`.
+- TCP-Integrationssuite wiederholt: 5×/3× grün nach den Fixes (siehe unten).
+- Rauchtest von Hand und README-Anleitung (Port 3000) mit der
+  Original-RobiAPI erfolgreich, Server-Statistik bei Ctrl+C ausgegeben.
+- Skip-Verhalten geprüft: fehlende Referenz → „Original-Referenz fehlt …“,
+  veränderte Kopie → „Referenz weicht vom Original ab …“.
+
+**Mutationsproben** (jede Mutation per Musterzählung nachgewiesen
+eingebaut, danach aus der Sicherung wiederhergestellt, `cmp` identisch):
+
+| Mutation | Ergebnis |
+|----------|----------|
+| S1 kein `sleep(0)` (R4) | 1 failed (Sim-Zeit 0,21–0,29 s bei 0,61–0,67 s Wanduhr) |
+| S2 Timer-Reset bei jedem Datenblock | 1 failed |
+| S3 `complete_lines` nicht beantwortet | 1 failed |
+| S4 Zweitverbindung nicht abgewiesen | 1 failed |
+| S5 kein Motorstopp/`idle` beim Ende | 1 failed |
+| S6 kein Sende-Timeout | 1 failed |
+| S7 `_closing`-Prüfung entfernt | zuerst **überlebt** (31 passed); nach neuem Test (Kernel-Connect, 0–15 Iterationen) 2 failed |
+| S8 alte Endlosschleife in `close()` | 1 failed (`test_headless`, Timeout) |
+| S9 Abbruch statt geordnet bei Überlänge | **überlebt** (2 passed), siehe unten |
+| S10 `ValueError` nicht abgefangen | zuerst überlebt; nach neuem Doctest 1 failed |
+
+**Performance (NFR-02, 2 Durchläufe, Details `docs/performance.md`):**
+- Motorbefehle: Median 0,034–0,089 ms, p99 0,24–0,32 ms → erfüllt.
+- `getDistSensorValues`: Median **1,18–1,30 ms** → **nicht erfüllt**, p99
+  3,0–3,8 ms → erfüllt.
+- Dauerlast gemischt 15 s: Median 1,13 ms, p99 2,3 ms.
+- Simulationszeit unter TCP-Last: Abweichung ≤ 0,3 % (Läufe ≥ 3 s), keine
+  verworfene Zeit. Loop-Abstand sequenziell 11–14 ms, gepipelint bis 47 ms.
+- Model-Mikromessung: `sensor_values()` 857–1111 µs, `step` 341–998 µs.
+
+**Abnahme M8:** Funktion und alle §4.2-Tests mit der Original-RobiAPI sind
+erfüllt (tatsächlich ausgeführt). **NFR-02 ist nicht erfüllt.** M8 ist damit
+nicht abgeschlossen (implementation_plan: ⚠️).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Falsche Testerwartung:** Ich habe erwartet, dass `receive()` für die
+  leere Antwort `""` liefert. Tatsächlich ist es `"\r"`. Das steht bereits in
+  robi_api.md §2.2, ich hatte es nicht beachtet.
+- **Testfehler:** Zustand nach dem Schliessen des Sockets geprüft (der
+  Motorstopp beim Trennen verfälschte das Ergebnis). Fragmente `"st"` +
+  `"\n"` ergaben einen vollständigen Request, der den Timer korrekt
+  zurücksetzte. RST statt EOF beim abgewiesenen Client nicht erwartet.
+- **Nicht lesender Client:** Der erste Testentwurf flutete mit
+  Sensorabfragen. Der Server beantwortete nur ~1100/s und füllte die Puffer
+  nie. Dabei fiel die langsame Sensorberechnung (NFR-02) auf.
+- **Echter Fehler im Server (gefunden durch den Socket-Zähltest):** Eine
+  während `close()` angenommene Verbindung bekam noch einen Handler und wurde
+  bedient. Ursache ist teils ein asyncio-3.12-Grenzfall (`Server._attach`
+  `assert`, Socket erst durch die Garbage Collection geschlossen).
+- **Mein erster Fix war selbst fehlerhaft:** `while self._handlers:` drehte
+  endlos, weil fertige Handler erst im `done_callback` entfernt werden und
+  `gather` über fertige Tasks nicht suspendiert. Der Prozess hing bei
+  SIGTERM direkt nach einem Disconnect. Mit `faulthandler`-Dump gefunden,
+  korrigiert (nur unfertige Tasks).
+- **Ungültige Mutationsläufe:** Ein `sed` ersetzte eine Testzeile durch `X`
+  (`.` im Muster passte auf `'`). Alle Mutationen ergaben „1 error“
+  (Collection-Fehler). Diese Läufe wurden verworfen, die Zeile repariert und
+  alle Proben wiederholt.
+- Zwischendurch `pkill -f` mit einem Muster, das auch die eigene Shell traf
+  (Exit-Code 1). Kein Schaden.
+- Der Flut-Test war wegen `join(5)` hinter einem blockierenden `recv`
+  unnötig langsam und erzeugte sporadisch `PytestUnhandledThreadExceptionWarning`
+  (EBADF). Behoben mit einem kurzen Socket-Timeout.
+
+### Korrekturen und Erkenntnisse
+
+- **Die Ursache von NFR-02 liegt im Model, nicht im Server.** Netzwerk und
+  asyncio kosten ~0,04 ms, die Sensorberechnung 0,86–1,11 ms (~184
+  `point_segment_distance`-Aufrufe in `point_in_polygon`, ~32
+  Polygon-Validierungen pro Abfrage). Optionen sind in performance.md §1.7
+  beschrieben, nicht umgesetzt (Entscheid des Benutzers).
+- R4 mit N = 16 hungert die Sim-Loop nicht aus. Unter gepipelinter
+  Sensorlast verschiebt sie sich aber bis 47 ms, weil asyncio fällige Timer
+  hinter bereite Callbacks einreiht. N = 4 → 18 ms, N = 1 → 12 ms, bei ≤ 5 %
+  Durchsatzverlust. Der Wert bleibt 16 (Entscheid des Benutzers).
+- `reader.read()` suspendiert nicht, solange Daten gepuffert sind. Ohne
+  explizites `sleep(0)` kann ein flutender Client die Loop blockieren
+  (Mutation S1 belegt das).
+- Bei Überlänge geordnet schliessen statt `abort()`, sonst gehen
+  gepufferte Antworten verloren. Die Mutation S9 überlebt, weil kleine
+  Antwortmengen schon im Kernel-Puffer liegen. Ein deterministischer Test
+  bräuchte > 64 KiB ungelesene Antworten ohne Sende-Timeout und wurde nicht
+  gefunden. Abgesichert ist das nur durch Begründung im Code.
+- Nebenläufigkeitsfehler zeigen sich erst mit gezielt gesteuerten
+  Zeitpunkten (Kernel-Connect plus k Loop-Iterationen). Clients in derselben
+  Loop treffen das kritische Fenster nie.
+- Offene Punkte für den Benutzer: Optimierung der Sensorberechnung (M8 oder
+  M10?), Wert von N (16 oder 4), OQ-27 (Kopie der RobiAPI ins Repository).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 029 – M8.1 Sensor-Optimierung und -Cache, R4 N=4, OQ-27, Vorher-Nachher-Messung, M8 abgeschlossen
+
+<!-- prompt-meta: {"number": 29, "sha256": "7c3c04792f9c722fbe534262dede866456ca90fd158ae6a37d68d55b83f47fff", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T12:49:25+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 12:49:25 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M8 wird funktional vorläufig akzeptiert, aber noch nicht abgeschlossen. NFR-02 ist für Sensorabfragen nicht erfüllt.
+
+Die folgenden Entscheidungen werden getroffen:
+
+- Die Sensorberechnung wird jetzt als Nachtrag M8.1 optimiert.
+- R4: Die maximale Anzahl Requests vor der expliziten Freigabe der Event-Loop wird von 16 auf 4 reduziert.
+- OQ-27: Die originalen Referenzdateien RobiAPI.py und Verbindung.py bleiben ausserhalb des Git-Repositories. Keine Veröffentlichung ohne entsprechende Freigabe oder Lizenz.
+
+**1. Analyse der Sensorberechnung**
+
+Untersuche zunächst anhand tatsächlicher Profiling-Messungen, wo die Zeit innerhalb der Sensorberechnung verbraucht wird.
+
+Unterscheide insbesondere:
+- Erzeugung der Randwände.
+- Point-in-Shape-Prüfungen.
+- Raycasting gegen Kreise und Polygone.
+- Koordinatentransformationen.
+- Erzeugung der SensorReading-Datenstrukturen.
+- Umrechnung der Sensorkennlinien.
+
+Stelle die Ergebnisse vor und leite daraus geeignete Optimierungen ab.
+
+**2. Zustandsabhängiger Sensor-Cache**
+
+Prüfe und implementiere einen einfachen zustandsabhängigen Cache innerhalb der Simulation-Fassade.
+
+Ziel ist, dass sensor_values() und snapshot() dieselben bereits berechneten Sensormessungen verwenden können, solange sich die für die Sensorberechnung relevanten Zustände nicht verändert haben.
+
+Vorgaben:
+- Keine zeitbasierte Cache-Gültigkeit.
+- Keine veralteten Sensorwerte.
+- Keine doppelte Sensorberechnung für denselben relevanten Zustand.
+- Cache-Invalidierung bei Änderung der Roboterpose, relevanten Szenenänderungen, Reset und Szenenwechsel.
+- Änderungen von Motor-Sollwerten, LEDs, Verbindungsstatus, Encoder oder Simulationszeit allein sollen keine unnötige Neuberechnung verursachen.
+- Unveränderliche SensorReading-Datenstrukturen weiterhin verwenden.
+- Keine Änderung des öffentlich beobachtbaren Verhaltens der Simulation-Fassade.
+- Keine Seiteneffekte auf den fachlichen Simulationszustand.
+- Keine Transportlogik im Model.
+- sensors.sense() bleibt eine reine, unabhängig testbare Funktion.
+
+Dokumentiere das Cache-Konzept, seine Invalidierungsregeln und die Auswirkungen auf die bisherige Architektur.
+
+Falls das Profiling weitere kleine und eindeutig wirksame Optimierungen zeigt, beispielsweise das Zwischenspeichern unveränderlicher Randwände aus F-20, darfst du diese ebenfalls umsetzen. Begründe und vermesse jede Optimierung separat.
+
+Keine Änderung des Kollisionsalgorithmus, keine Reduktion der Sensoranzahl, der Sensorreichweite oder des Physiktakts zur Erfüllung der Performance-Anforderungen.
+
+**3. Nebenläufigkeit R4**
+
+- Reduziere N von 16 auf 4.
+- Aktualisiere Konfiguration und Architektur-Dokumentation.
+- Wiederhole die Messungen mit gepipelinten Requests.
+- Vergleiche Durchsatz, maximale Verzögerung der Simulationsschleife und Echtzeitabweichung.
+
+**4. Referenzdateien OQ-27**
+
+- RobiAPI.py und Verbindung.py bleiben unter references/ und werden nicht committet.
+- Fehlende Referenzdateien führen zu einem explizit übersprungenen Kompatibilitätstest.
+- Vorhandene Referenzdateien mit abweichendem SHA-256-Hash führen zu einem fehlgeschlagenen Test mit verständlicher Fehlermeldung.
+- Alle übrigen Tests müssen ohne Referenzdateien ausführbar bleiben.
+- Dokumentiere die Entscheidung.
+
+**5. Tests**
+
+Ergänze insbesondere Regressionstests für:
+
+- Wiederholte Sensorabfragen bei unverändertem Zustand.
+- Sensorabfrage und Snapshot bei identischem Zustand.
+- Tatsächliche Anzahl der Aufrufe von sensors.sense().
+- Cache-Invalidierung bei Roboterbewegung.
+- Manuelles Verschieben und Drehen.
+- Entfernen, Verschieben und Drehen eines Hindernisses.
+- Änderung einer Bodenmarkierung.
+- Reset und Szenenwechsel.
+- Sensorabfragen während Pause und mechanischer Blockade.
+- Unveränderte Pose bei fortschreitender Simulationszeit.
+- Keine unnötige Invalidierung durch Motorbefehle, LEDs oder Verbindungsstatus.
+- Identische Ergebnisse mit und ohne Cache.
+- Unveränderlichkeit bereits erstellter Snapshots.
+
+Erkläre zudem die Ergebnisse sämtlicher zehn Mutationsproben aus M8. Bisher wurden acht erkannte Mutationen und S9 beschrieben. Das Ergebnis der zehnten Mutation fehlt im Bericht.
+
+Für S9 sollst du untersuchen, ob sich die fachlich relevante Anforderung testen lässt, insbesondere die vollständige Zustellung der Antwortzeilen vor einem überlangen Request. Erzwinge keinen plattformabhängigen Test, wenn kein zuverlässig beobachtbarer Unterschied besteht.
+
+**6. Performance-Abnahme**
+
+Wiederhole die vollständigen M8-Performance-Messungen unter denselben Bedingungen wie zuvor, damit ein Vorher-Nachher-Vergleich möglich ist.
+
+Miss zusätzlich separat:
+- Sensorberechnung ohne Cache.
+- Cache Hit.
+- Cache Miss.
+- TCP-Sensorabfragen bei kontinuierlicher Roboterbewegung.
+- TCP-Sensorabfragen bei blockiertem Robi.
+- TCP-Sensorabfragen bei regelmässigen Szenenänderungen.
+- Cache-Hit-Rate während der jeweiligen Messungen.
+
+Führe die Messungen bei gleichzeitig laufender Simulation mit 100 Hz durch.
+
+Verbindliche Anforderungen:
+- NFR-02: Median < 1 ms.
+- NFR-02: p99 < 5 ms.
+
+Die ursprünglichen Abnahmekriterien dürfen nicht durch Cache-freundliche Testbedingungen oder eine geänderte Testmethodik abgeschwächt werden.
+
+Dokumentiere Median, p95, p99, Maximum, Durchsatz, CPU-Auslastung, Echtzeitabweichung und Testbedingungen.
+
+Führe sämtliche Integrationstests mit der unveränderten Original-RobiAPI erneut aus.
+
+Aktualisiere performance.md mit den tatsächlichen Messwerten und dem Vorher-Nachher-Vergleich.
+
+Führe pytest, pytest . und die Integritätsprüfung des Prompt-Tagebuchs aus.
+
+M8 gilt erst als abgeschlossen, wenn die verbindlichen Abnahmekriterien tatsächlich erfüllt sind.
+
+Dokumentiere alle Fehler, Entscheidungen, Mutationen und Erkenntnisse im Prompt-Tagebuch.
+
+Beginne noch nicht mit M9 oder M10. Erstelle noch keinen Commit.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M8 ist funktional vorläufig akzeptiert, NFR-02 für Sensorabfragen offen.
+Entscheide: Sensorberechnung jetzt optimieren (M8.1), R4 N = 16 → 4,
+OQ-27 (Referenzdateien bleiben ausserhalb von Git).
+
+Aufgaben:
+1. Profiling nach Kategorien.
+2. Zustandsabhängigen Sensor-Cache in der Fassade bauen, plus kleine,
+   eindeutig wirksame Optimierungen (einzeln vermessen).
+3. R4 umsetzen und vergleichen.
+4. OQ-27: fehlend → Skip, abweichend → Fail.
+5. Regressionstests, alle zehn Mutationsproben aus M8 erklären, S9
+   untersuchen.
+6. Vollständige Vorher-Nachher-Messung unter gleichen Bedingungen, ohne
+   Cache-freundliche Abschwächung.
+
+Kein M9/M10, kein Commit.
+
+### Umsetzung durch die KI
+
+**1. Profiling** (cProfile + timeit je Kategorie; performance.md §2.2):
+- „Sensor im Hindernis“ (`contains`, 248 × `point_segment_distance`): ~39 %
+- Raycasting: ~28 %
+- Randwände: ~18 %
+- Boden: ~6 %
+- Transformationen, `SensorReading`, Kennlinien, Sortieren: zusammen < 4 %
+
+**2. Optimierungen**, je einzeln gemessen (§2.3). Alle sind exakt, ändern
+keine Ergebnisse und wirken nur im Sensorpfad (Kollision unverändert):
+- O1: Randwände pro Spielfeldgrösse mit `lru_cache` (F-20).
+- O2: Box-Vorfilter „im Hindernis“.
+- O3: Sensor-Cache. Schlüssel = Eingaben von `sense()`: Pose (Gleichheit),
+  Szene (Identität). `_robot_snapshot` erhält die Messungen,
+  `sensor_cache_stats` dient nur der Messung (ADR-18).
+- O4: Strahl-Box-Vorfilter (Slab-Test, Rand 10⁻⁶ m).
+- O5: Box-Vorfilter in `floor_color_at`.
+- Dazu **F-30 vorgezogen** (`Scene`/`Polygon` wandeln Listen in Tupel um),
+  weil der Cache sonst bei von aussen veränderten Listen veraltete Werte
+  liefern könnte.
+
+**3. R4:** `DEFAULT_TCP_YIELD_EVERY = 4`. Vergleich N = 4/16 im selben Code
+(§2.6).
+
+**4. OQ-27:**
+- `conftest.reference_problem`: fehlend → `skip`, abweichend → `fail` mit
+  Pfad, Ist- und Soll-Hash.
+- `test_reference_files.py`: Hash-Prüfung, und Git verfolgt keine
+  Referenzdateien.
+- `ROBIEMU_ROBI_DIR` überschreibt den Ort.
+
+**5. Tests:**
+- `tests/unit/test_sensor_cache.py` (19 Tests, Aufrufe von `sense()`
+  gezählt).
+- Gleichwertigkeit der Vorfilter in `test_sensors.py` (Zufallspunkte,
+  Ränder, Ecken, Tangenten, Treffer bei `max_range`, nicht normierte
+  Richtungen).
+- S9-Anforderungstest (1/1000/20'000 Requests vor einer überlangen Zeile).
+
+**6. Messung:**
+- `benchmarks/model_sensors.py` (Stufen O0–O5, `ROBIEMU_SRC`).
+- `benchmarks/headless_server.py` (N und Szenenänderungen nur für
+  Messungen).
+- `tcp_performance.py`: CPU im Messfenster, Trefferquote, Szenarien für
+  1-/10-ms-Takt und Szenenänderungen, N16-Vergleich, `--scenarios m8|paced`.
+- Den **Vorher-Stand** habe ich exakt rekonstruiert: Model aus Git-HEAD
+  (`dee522a`, in M8 unverändert), N = 16, per `PYTHONPATH`.
+- `run_headless` erhielt einen optionalen Zusatz-Task (nur Messungen).
+  `Runtime.summary` meldet die Trefferquote.
+
+**Dokumente:**
+- performance.md: Korrekturhinweis zu §1, neuer §2.
+- architecture.md: §3.1 Cache und Vorfilter, R4, Ablaufdiagramm.
+- ADR-13 festgelegt, ADR-18 neu.
+- review_findings: F-20 und F-30 behoben.
+- requirements (NFR-02 erfüllt), open_questions (OQ-27), implementation_plan
+  (M8 ✅), problem_decomposition, test_strategy, README.
+
+### Betroffene Dateien
+
+- Geändert:
+  - Code: `src/robiemu/model/simulation.py`, `sensors.py`,
+    `environment.py`, `geometry.py`, `src/robiemu/config.py` (N = 4),
+    `src/robiemu/runtime.py` (Zusatz-Task, Cache-Statistik)
+  - Tests: `tests/integration/conftest.py`, `test_tcp_server.py`,
+    `test_headless.py`, `tests/unit/test_sensors.py`
+  - Messung: `benchmarks/tcp_performance.py`
+  - Dokumente: `README.md`, `docs/performance.md`, `docs/architecture.md`,
+    `docs/architecture_decisions.md`, `docs/review_findings.md`,
+    `docs/requirements.md`, `docs/open_questions.md`,
+    `docs/implementation_plan.md`, `docs/problem_decomposition.md`,
+    `docs/test_strategy.md`, `docs/prompt_diary.md`
+- Neu:
+  - Tests: `tests/unit/test_sensor_cache.py`,
+    `tests/integration/test_reference_files.py`
+  - Messung: `benchmarks/model_sensors.py`, `benchmarks/headless_server.py`,
+    `benchmarks/results/m8_before_clean_run{1,2}.json`,
+    `m8_before_clean_paced_run{1,2}.json`, `m8_1_run{1,2}.json`,
+    `m8_1_model_stages.jsonl`
+- Nicht geändert: Weboberfläche, `controller/web`, `app.py`, TCP-Server-Logik,
+  Kollisionsalgorithmus, Sensoranzahl, Reichweite, Physiktakt,
+  Referenzdateien (SHA-256 vorher/nachher identisch, 0 Dateien in Git).
+
+### Tests und Testergebnisse
+
+Umgebung: Linux 7.3.3 (Fedora), i7-1360P (4 P- + 8 E-Kerne), Python 3.12.16,
+pytest 9.2.0.
+
+**Testläufe:**
+- `pytest` → `814 passed, 1 warning in 26.64s`, keine Skips.
+- `pytest .` → `814 passed, 1 warning in 26.90s`.
+- `--verify` → `OK`.
+- Ohne Referenzen (`ROBIEMU_ROBI_DIR=/nonexistent/robi`) → `805 passed, 8
+  skipped` (genau die Tests mit der Original-RobiAPI, je mit Grund).
+- Mit veränderter Kopie → `1 failed, 55 passed, 7 errors`. Der Fehlschlag
+  nennt Pfad, Ist- und Soll-Hash. Die 7 Kompatibilitätstests brechen in der
+  Fixture mit derselben Meldung ab.
+
+**Mutationsproben M8.1** (eingebaut nachgewiesen, wiederhergestellt, `cmp`):
+
+| Mutation | Ergebnis |
+|----------|----------|
+| C1 Cache-Schlüssel ohne Szene | 1 failed |
+| C2 ohne Pose | 1 failed |
+| C3 Snapshot umgeht Cache | 1 failed |
+| C4 Cache speichert nicht | 1 failed |
+| C5 Szene per Gleichheit | 1 failed (Designtest Identität) |
+| G1 `in_box` ohne EPS | 1 failed |
+| G2 Strahl-Box ohne Rand | 1 failed |
+| G3 Strahl-Box ohne `max_range` | 1 failed |
+| G4 Richtung nicht normiert | zuerst **überlebt** (253 passed); nach Test mit nicht normierten Richtungen 1 failed |
+| F1 F-30 entfernt | 1 failed |
+| F2 Randwände nicht gecacht | 1 failed |
+
+**Die zehn Mutationsproben aus M8 (Prompt 028), Endstand:**
+
+| Mutation | Ergebnis |
+|----------|----------|
+| S1 kein `sleep(0)` | erkannt |
+| S2 Timer-Reset bei jedem Block | erkannt |
+| S3 `complete_lines` nicht beantwortet | erkannt |
+| S4 Zweitverbindung nicht abgewiesen | erkannt |
+| S5 kein Motorstopp | erkannt |
+| S6 kein Sende-Timeout | erkannt |
+| S7 `_closing` entfernt | zuerst überlebt, nach neuem Test erkannt |
+| S8 alte Endlosschleife | erkannt |
+| S9 Abbruch statt geordnet | **überlebt** |
+| S10 `ValueError` nicht abgefangen | zuerst überlebt, nach neuem Doctest erkannt |
+
+Endstand: 9 von 10 erkannt. Im Bericht zu Prompt 028 hatte ich fälschlich
+„8 von 10“ geschrieben.
+
+**S9 untersucht:** Geordnetes Schliessen und Abbruch bei verschiedenen
+Datenmengen und Leseverhalten, über einen Wrapper mit nachweislich aktiver
+Mutation:
+- 10 bis 100'000 Requests, sofortiges oder um 0,3 s verzögertes Lesen
+- kleiner Empfangspuffer (4 KiB) mit 5'000 bis 100'000 Requests
+- langsam, aber stetig lesender Client mit 50'000 bis 200'000 Requests
+
+Ergebnis: Immer kamen alle Antworten an, danach EOF. Auf Linux-Loopback gibt
+es keinen beobachtbaren Unterschied, weil `transport.write` sofort an die
+Kernel-Puffer (bis 4 MB Senden) übergibt. Deshalb kein plattformabhängiger
+Test. Die fachliche Anforderung testet jetzt
+`test_all_answers_before_overlong_line_are_delivered` (1/1000/20'000).
+
+**Messungen ohne Fremdlast (performance.md §2), je 2 Läufe:**
+- Model, Sensorberechnung ohne Cache (frei): 818–843 µs → 128–131 µs.
+  Treffer: 0,3 µs. Snapshot nach Abfrage: ~1950 → ~103 µs.
+  Physikschritt frei: 344 → 178 µs.
+- TCP, Median Sensorabfragen frei: 0,929/0,930 → 0,025/0,025 ms.
+- Blockiert: 0,895/0,886 → 0,026/0,025 ms.
+- Dauerlast: 0,825/0,828 → 0,028/0,028 ms, Durchsatz 1'933 → 31'682
+  Requests/s.
+- 10-ms-Takt (Trefferquote 0 %): 1,032/1,025 → 0,327/0,328 ms, p99 0,64–0,66 ms.
+- 1-ms-Takt: 0,965/0,952 → 0,102/0,095 ms.
+- Szenenänderungen 30/s: 0,027/0,025 ms (Trefferquote 99,5–99,6 %).
+- Echtzeitabweichung ≥ 6 s: −0,02 bis −0,16 %. Loop-Abstand ≤ 12,2 ms.
+  Keine verworfene Zeit.
+- R4 N = 4 gegenüber 16 (gepipelint): 20–40 % weniger Durchsatz, gleicher
+  Loop-Abstand (~10,6 ms).
+
+**Abnahme NFR-02:** erfüllt in allen Einzel-Request-Szenarien, auch ohne
+Cache-Treffer (höchster Median 0,328 ms, höchstes p99 0,752 ms).
+**M8 abgeschlossen.** Alle Integrationstests mit der unveränderten
+Original-RobiAPI wurden erneut ausgeführt (enthalten in den 814).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Verwaiste Server-Prozesse verfälschten Messungen (schwerwiegend):**
+  - Vier Prozesse aus dem Hänger von Prompt 028 liefen mit je ~99 % CPU
+    weiter. Einer stammte aus meiner Reproduktion, drei aus `test_headless`,
+    das bei Zeitüberschreitung nicht tötete (bei Mutation S8 und beim ersten
+    Auftreten des Fehlers).
+  - Zwei liefen schon während der **M8-Messungen von Prompt 028**. Die
+    dortigen Werte (Median 1,18–1,30 ms) und der Befund „NFR-02 nicht
+    erfüllt“ waren überzeichnet. Ohne Fremdlast lag der Vorher-Stand bei
+    0,89–0,93 ms.
+  - Alle vier liefen während meiner ersten M8.1-Messungen.
+  - Bemerkt habe ich es erst am erhöhten Load average (5,8).
+  - Korrektur: Prozesse mit SIGKILL beendet (SIGTERM wirkt in der hängenden
+    Loop nicht). `test_headless` tötet jetzt hängende Server. Alle Messungen
+    ohne Fremdlast wiederholt. Korrekturhinweis in performance.md §1.
+- **Falsche Deutung:** Die unter Fremdlast gemessene Verdopplung von
+  `sense()` nach Leerlauf habe ich zuerst als Abkühlen der CPU erklärt. Die
+  saubere Wiederholung zeigte: keine Verlangsamung nach Leerlauf, aber
+  E-Kerne sind etwa halb so schnell. Korrigiert in performance.md §2.3.
+- **Falscher Bericht in Prompt 028:** „8 von 10 Mutationen erkannt“ statt 9
+  von 10.
+- Die CPU-Messung per `RUSAGE_CHILDREN` war falsch (über 100 %, weil der
+  Start des Interpreters mitzählte). Ersetzt durch `/proc/<pid>/stat` im
+  Messfenster.
+- Mit N = 4 schlug der Test für nicht lesende Clients meist fehl: Eine Flut
+  billiger `stop`-Requests füllte die Kernel-Puffer nicht mehr in 10 s.
+  Umgestellt auf `getDistSensorValues` (seit dem Cache billig, 20-mal mehr
+  Antwortbytes). Danach 5/5 grün in < 1 s.
+- Doctest `sensor_cache_stats` zuerst ohne unterdrückte Ausgaben formuliert,
+  korrigiert.
+- Die cProfile-Kategorie „SensorReading“ war falsch zugeordnet (alle
+  `dataclass`-`__init__`). Ersetzt durch eine isolierte timeit-Messung.
+
+### Korrekturen und Erkenntnisse
+
+- **Vor jeder Performance-Messung prüfen, dass keine Fremdprozesse laufen.**
+  Tests, die Prozesse starten, müssen sie bei jedem Ausgang sicher beenden.
+- Ein Cache-Schlüssel aus genau den Eingaben der reinen Funktion braucht
+  keine Invalidierung in jeder Methode und kann nicht veralten. Die
+  Voraussetzung (unveränderliche Szenen, F-30) muss dafür erzwungen werden.
+- Exakte Vorfilter (Bounding Boxes mit Sicherheitsrand oberhalb der
+  Toleranzen) brachten mehr als der Cache für den ungünstigsten Fall. Erst sie
+  machen NFR-02 auch bei 0 % Treffern sicher.
+- NFR-02 muss auch unter Cache-unfreundlichen Bedingungen geprüft werden
+  (10-ms-Takt). Sonst misst man nur den Cache.
+- Bei Hybrid-CPUs streuen Messungen je nach Kerntyp um den Faktor 2. Das
+  gehört in die Dokumentation der Umgebung.
+- Eine Mutation, die auf der Plattform nicht beobachtbar ist (S9), testet man
+  nicht erzwungen. Man testet die fachliche Anforderung und dokumentiert die
+  Grenze.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 030 – Prüfung vor dem Commit M8/M8.1, Prozess-Aufräumen, Profil im Cache-Schlüssel, Commit und Push
+
+<!-- prompt-meta: {"number": 30, "sha256": "59d358d52724dc819be9459b97e8eed2a98cbeacdf2680a3b3cc6b108613707d", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T17:56:26+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 17:56:26 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M8 inklusive M8.1 wird auf Basis der vorliegenden Funktions- und Performance-Ergebnisse vorläufig freigegeben.
+
+Die folgenden Entscheidungen werden akzeptiert:
+
+- Zustandsabhängiger Sensor-Cache.
+- Geometrische Vorfilter für die Sensorberechnung.
+- Zwischenspeichern der Randwände (F-20).
+- Vorgezogene Bearbeitung von F-30 aufgrund der Anforderungen an die Cache-Konsistenz.
+- N = 4 bleibt der Standardwert für R4.
+- OQ-27: Original-Referenzdateien bleiben ausserhalb des Repositorys.
+- Mutation S9 muss nicht durch einen künstlichen oder plattformabhängigen Test erkannt werden, sofern die fachlich relevante vollständige Antwortzustellung zuverlässig getestet ist.
+
+Nimm keine weiteren Performance-Optimierungen vor.
+
+**Überprüfe vor dem Commit:**
+
+- Alle 814 Tests bestehen mit pytest und pytest .
+- Sämtliche Kompatibilitätstests mit der unveränderten Original-RobiAPI werden tatsächlich ausgeführt.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- Die Testprozesse werden auch bei Timeouts, Exceptions und fehlgeschlagenen Tests zuverlässig beendet.
+- Nach Abschluss der Tests und Benchmarks verbleiben keine verwaisten RobiEmu-Prozesse.
+- Die Performance-Abnahme erfüllt NFR-02 und NFR-11 auch ohne Cache-Treffer.
+- Die ursprünglichen fehlerhaften Messwerte, deren Ursache und die korrigierten Messwerte bleiben nachvollziehbar dokumentiert.
+- Die Benchmarks sind reproduzierbar und ihre Aufrufe dokumentiert.
+- Die Bedeutung der gemessenen 10,6 ms bei R4 ist eindeutig beschrieben: Abstand zwischen Simulationsschritten oder tatsächliche zusätzliche Verzögerung.
+- Die Cache-Invalidierung berücksichtigt sämtliche relevanten Änderungen von Pose, Szene und Sensorprofil.
+- Die geometrischen Vorfilter verändern keine fachlichen Ergebnisse, insbesondere bei tangentialen Strahlen und Sensoren auf Hindernisgrenzen.
+- Die Unveränderlichkeit der für den Cache relevanten Daten ist sichergestellt.
+- M8 und der Nachtrag M8.1 sind im Implementierungsplan als abgeschlossen markiert.
+- F-20 und F-30 sind entsprechend dem tatsächlich umgesetzten Umfang dokumentiert.
+- OQ-08, OQ-14, OQ-15 und OQ-27 sind nachgeführt.
+- ADR-17 beschreibt die Wiederverwendung der Runtime in M10.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Dokumentiere die tatsächlichen Prüfergebnisse im Prompt-Tagebuch.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M8 TCP server and optimize sensor performance
+
+Pushe auf origin/main und teile mir den Commit-Hash mit.
+
+Beginne noch nicht mit M9 oder M10. Zuerst erfolgt die unabhängige Codeprüfung von M8 und M8.1.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M8 inklusive M8.1 ist vorläufig freigegeben. Die Entscheide sind akzeptiert:
+Sensor-Cache, Vorfilter, F-20, F-30 vorgezogen, R4 N = 4, OQ-27, S9 ohne
+künstlichen Test. Keine weiteren Performance-Optimierungen.
+
+Vor dem Commit eine Prüfliste mit 19 Punkten abarbeiten, unter anderem:
+- Tests, Original-RobiAPI, Tagebuch, Mutationen
+- Prozessende bei Timeouts und Fehlern, keine verwaisten Prozesse
+- NFR-02/11 ohne Cache-Treffer, nachvollziehbare Korrektur der Fehlmessung
+- reproduzierbare Benchmarks, Bedeutung der 10,6 ms
+- Invalidierung inkl. Sensorprofil, Vorfilter an Tangenten und Rändern,
+  Unveränderlichkeit
+- Plan, F-20/F-30, OQs, ADR-17, keine Referenz- oder temporären Dateien
+
+Danach Commit „feat: implement M8 TCP server and optimize sensor
+performance“, Push auf origin/main, Hash melden. M9/M10 nicht beginnen.
+
+### Umsetzung durch die KI
+
+Prüfliste abgearbeitet. Wo die Prüfung Lücken fand, habe ich sie geschlossen
+(keine Performance-Optimierung):
+
+1. **Prozessende in jedem Fehlerfall.**
+   - `test_headless.py`: neue Hilfsfunktion `_spawn_until` mit
+     Wächter-Timer. Vorher konnte `readline()` bei einem stummen,
+     hängenden Prozess ewig blockieren, weil die Deadline erst nach
+     `readline` geprüft wurde. Bei jeder Exception wird der Prozess
+     getötet und eingesammelt.
+   - `test_startup.py`: Hing der Server nach SIGTERM, blieb er bisher
+     verwaist. Jetzt wird er getötet.
+   - `benchmarks/tcp_performance.py`: Bei einem Startfehler, einer
+     Exception im Szenario oder einem hängenden Stopp blieb der Server
+     bisher stehen. Jetzt gibt es `Server.kill()`, einen Wächter-Timer
+     und `try/except` in `run_scenario`.
+2. **Sensorprofil im Cache.** Das Profil ist `frozen` und wird zur Laufzeit
+   nie ersetzt. Listen in `RobotProfile` (`outline`, `sensors`) und
+   `FloorCharacteristic.overrides` wurden aber nicht in Tupel umgewandelt,
+   die gleiche Lücke wie F-30. Behoben, und das Profil steht jetzt
+   zusätzlich (Identität) im Cache-Schlüssel.
+3. **Vorfilter:** neuer Test mit gedrehten Polygonen. Er deckt Sensoren
+   auf Kante und Ecke ab, Strahlen entlang einer Kante (±EPS/2), schräg
+   streifende Ecken und schräge Kreistangenten (±EPS/4).
+4. **Reproduzierbarkeit:** `benchmarks/before_state.py` erzeugt den
+   Vorher-Stand. Er ist per `diff -r` byte-identisch mit der Kopie der
+   Messungen. Alle Aufrufe stehen in `performance.md` §2.8.
+5. **10,6 ms:** In `performance.md` §2.6 beschrieben. Gemessen wird der
+   Abstand zwischen zwei Durchläufen der Sim-Loop, Soll 10 ms. Das ist keine
+   zusätzliche Verzögerung von 10,6 ms. Die grösste Verspätung eines
+   Schritts liegt bei 0,5–0,8 ms, im Leerlauf bis 2 ms (Weckgenauigkeit).
+   Sie summiert sich nicht auf.
+6. **Dokumentation:**
+   - ADR-18 und architecture.md §3.1: Schlüssel `(pose, scene, profile)`
+   - F-30 um den Profil-Umfang ergänzt
+   - Plan: „M8 ✅ (inkl. M8.1 ✅)“
+   - test_strategy und NFR-11-Absatz ergänzt
+7. Commit und Push (Hash siehe unten bzw. Antwort an den Benutzer).
+
+### Betroffene Dateien
+
+- `src/robiemu/model/simulation.py` (Profil im Cache-Schlüssel, Docstring)
+- `src/robiemu/model/robot.py`, `src/robiemu/model/characteristics.py` (Tupel-Umwandlung, Doctests)
+- `tests/integration/test_headless.py` (`_spawn_until`, 3 Aufräumtests), `tests/integration/test_startup.py`
+- `tests/unit/test_sensor_cache.py` (2 Tests), `tests/unit/test_sensors.py` (1 Test)
+- `benchmarks/tcp_performance.py` (Aufräumen), `benchmarks/before_state.py` (neu)
+- `docs/performance.md`, `docs/architecture.md`, `docs/architecture_decisions.md`,
+  `docs/review_findings.md`, `docs/implementation_plan.md`, `docs/test_strategy.md`,
+  `docs/prompt_diary.md`
+- Commit umfasst zusätzlich alle bisher uncommitteten Dateien aus Prompt 028/029.
+
+### Tests und Testergebnisse
+
+Tatsächliche Prüfergebnisse:
+
+| Prüfpunkt | Ergebnis |
+|-----------|----------|
+| `pytest` | **821 passed**, 1 warning (bekannte FastAPI/OpenTelemetry-DeprecationWarning), 0 skipped |
+| `pytest .` | **821 passed**, 1 warning |
+| Testanzahl | 814 (Prompt 029) + 7 neue: 3 Prozess-Aufräumtests, 1 Vorfilter gedreht, 2 Profil-Cache, 1 Doctest `before_state.py` |
+| Original-RobiAPI | Mit `ROBIEMU_ROBI_DIR=/nonexistent`: 58 passed, **8 skipped**. Genau diese 8 Tests laufen im normalen Lauf und sind **8 passed** (u. a. `test_all_api_methods_with_original_robiapi`, `test_headless_server_with_original_robiapi`) |
+| Referenz-Hashes | `RobiAPI.py` 61e7f45d…, `Verbindung.py` 9e79e1aa…, beide unverändert |
+| `--verify` | `OK` (vor und nach diesem Eintrag) |
+| Mutationen | Code-Stand von S9 geprüft (geordnetes Schliessen in `_serve`). 2 neue Proben (Profil aus Schlüssel entfernt; `BOX_MARGIN = -1e-3`): je 1 failed, danach wiederhergestellt und mit `cmp` bestätigt. Keine Sicherungs- oder Mutationsdateien im Baum (`find`). |
+| Aufräumen | Startfehler und Szenario-Exception im Benchmark manuell ausgelöst: Server getötet (returncode −9). Nach allen Testläufen `pgrep -af robiemu`: **keine** Prozesse. |
+| Kontrollmessung | `model_sensors.py` nach Schlüsseländerung: Miss 131/164 µs, Treffer 0,3 µs (wie O5) |
+| Vorher-Stand | `before_state.py` → `diff -r` gegen Messkopie: identisch |
+| Git | `git ls-files references` → 0; `references/` und `build/` ignoriert; keine temporären Dateien |
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Mein erster Aufräumtest löste die Exception über ein gepatchtes
+  `re.search` aus. Das scheiterte, weil auch `pytest.raises(match=…)`
+  `re.search` verwendet. Lösung: ein ungültiges Regex-Muster (`re.error`).
+- Die Prüfung deckte drei Lücken aus Prompt 028/029 auf:
+  - `readline` ohne Wächter in `test_headless` (Deadline wirkungslos)
+  - fehlendes Töten in `test_startup` und im Benchmark
+  - Profil-Container nicht in Tupel umgewandelt
+- Die Beschreibung des Vorher-Stands in `performance.md` war ungenau. Dort
+  stand „ohne Cache-Ausgabe“, tatsächlich meldet die Kopie 0 / 0. Korrigiert.
+
+### Korrekturen und Erkenntnisse
+
+- Eine Deadline, die erst nach einem blockierenden `readline` geprüft
+  wird, schützt nicht. Nur ein Wächter, der den Prozess tötet, beendet das
+  Lesen sicher.
+- „Unveränderlich“ heisst bei `frozen`-Dataclasses nicht automatisch „tief
+  unveränderlich“. Jeder Container, der in einen Cache-Schlüssel einfliesst,
+  muss beim Erzeugen eingefroren werden.
+- Der max. Loop-Abstand ist eine Kennzahl für Verspätungen einzelner
+  Schritte, keine Antwortzeit. Der Leerlaufwert (12 ms) zeigt, dass
+  Ausreisser vom System kommen.
+- Commit: `feat: implement M8 TCP server and optimize sensor performance`
+  auf `main`. Den Hash kann der Commit selbst nicht enthalten; er steht in
+  der Antwort an den Benutzer und im nächsten Eintrag.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
