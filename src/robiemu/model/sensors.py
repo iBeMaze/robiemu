@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from robiemu.model.characteristics import DistanceCharacteristic, FloorCharacteristic
 from robiemu.model.environment import Scene, floor_color_at, obstacle_shapes
 from robiemu.model.geometry import Pose, Shape, Vec2, contains, ray_shape_distance, unit_vector
@@ -67,6 +69,68 @@ def nearest_hit(origin: Vec2, direction: Vec2, shapes: tuple[Shape, ...], max_ra
     return min((hit for hit in hits if hit is not None and hit <= max_range), default=None)
 
 
+@dataclass(frozen=True)
+class SensorReading:
+    """Ergebnis einer Sensormessung inklusive Geometrie für die Darstellung.
+
+    ``distance`` und ``hit`` sind **geometrisch** (nicht aus dem gerundeten Wert
+    abgeleitet). ``ray_end`` ist der Trefferpunkt oder das Ende des Messbereichs.
+    Bodensensoren haben keine Richtung; ``color`` ist die gemessene Bodenfarbe.
+
+    >>> SensorReading(0, SensorKind.FLOOR, 100, Vec2(0.0, 0.0), None, None, None, None, "#ffffff").color
+    '#ffffff'
+    """
+
+    index: int
+    kind: SensorKind
+    value: int
+    origin: Vec2
+    direction: Vec2 | None
+    distance: float | None
+    hit: Vec2 | None
+    ray_end: Vec2 | None
+    color: str | None
+
+
+def _distance_reading(
+    pose: Pose, mount: SensorMount, shapes: tuple[Shape, ...], characteristic: DistanceCharacteristic
+) -> SensorReading:
+    """Messung eines Distanzsensors: eine Raycast-Berechnung für Wert und Geometrie.
+
+    >>> from robiemu.model.geometry import rectangle
+    >>> c = DistanceCharacteristic(max_range=1.0, values_per_meter=1000.0)
+    >>> mount = SensorMount(2, SensorKind.DISTANCE, Vec2(0.0, 0.0), 0.0)
+    >>> r = _distance_reading(Pose(0.0, 0.0, 0.0), mount, (rectangle(0.3456, -1.0, 0.1, 2.0),), c)
+    >>> r.value, round(r.distance, 9), r.hit.rounded(), r.ray_end == r.hit
+    (346, 0.3456, Vec2(x=0.3456, y=0.0), True)
+    >>> r = _distance_reading(Pose(0.0, 0.0, 0.0), mount, (), c)
+    >>> r.value, r.distance, r.hit, r.ray_end
+    (1000, None, None, Vec2(x=1.0, y=0.0))
+    """
+    origin, direction = sensor_ray(pose, mount)
+    distance = nearest_hit(origin, direction, shapes, characteristic.max_range)
+    hit = None if distance is None else origin + direction * distance
+    ray_end = hit if hit is not None else origin + direction * characteristic.max_range
+    return SensorReading(
+        mount.index, mount.kind, characteristic.value(distance), origin, direction, distance, hit, ray_end, None
+    )
+
+
+def _floor_reading(pose: Pose, mount: SensorMount, scene: Scene, characteristic: FloorCharacteristic) -> SensorReading:
+    """Messung eines Bodensensors (Punktmessung, oberste Markierung).
+
+    >>> from robiemu.model.environment import example_scene
+    >>> c = FloorCharacteristic(100, 900, 700, 400)
+    >>> mount = SensorMount(0, SensorKind.FLOOR, Vec2(0.0, 0.0), 0.0)
+    >>> r = _floor_reading(Pose(1.05, 0.75, 0.0), mount, example_scene(), c)
+    >>> r.value, r.color, r.origin
+    (700, '#2ecc71', Vec2(x=1.05, y=0.75))
+    """
+    point = sensor_point(pose, mount)
+    color = floor_color_at(scene, point)
+    return SensorReading(mount.index, mount.kind, characteristic.value(color), point, None, None, None, None, color)
+
+
 def distance_value(
     pose: Pose, mount: SensorMount, shapes: tuple[Shape, ...], characteristic: DistanceCharacteristic
 ) -> int:
@@ -80,12 +144,11 @@ def distance_value(
     >>> distance_value(Pose(0.0, 0.0, 0.0), mount, (), c)
     1000
     """
-    origin, direction = sensor_ray(pose, mount)
-    return characteristic.value(nearest_hit(origin, direction, shapes, characteristic.max_range))
+    return _distance_reading(pose, mount, shapes, characteristic).value
 
 
 def floor_value(scene: Scene, point: Vec2, characteristic: FloorCharacteristic) -> int:
-    """Ganzzahliger Wert eines Bodensensors (Punktmessung, oberste Markierung).
+    """Ganzzahliger Wert eines Bodensensors an einem Weltpunkt.
 
     >>> from robiemu.model.environment import example_scene
     >>> c = FloorCharacteristic(100, 900, 700, 400)
@@ -96,19 +159,24 @@ def floor_value(scene: Scene, point: Vec2, characteristic: FloorCharacteristic) 
     return characteristic.value(floor_color_at(scene, point))
 
 
-def _sensor_value(state: RobotState, profile: RobotProfile, scene: Scene, shapes: tuple[Shape, ...], mount: SensorMount) -> int:
-    """Wert eines einzelnen Sensors je nach Art.
+def sense(state: RobotState, profile: RobotProfile, scene: Scene) -> tuple[SensorReading, ...]:
+    """Alle Sensormessungen, sortiert nach Sensorindex; einziger Rechenweg für Sensoren.
 
     >>> from robiemu.model.environment import example_scene
     >>> from robiemu.model.profiles import ROBI_V4_1 as P
     >>> scene = example_scene()
-    >>> state = RobotState(scene.robot_start)
-    >>> _sensor_value(state, P, scene, obstacle_shapes(scene), P.sensors[0])
-    100
+    >>> readings = sense(RobotState(scene.robot_start), P, scene)
+    >>> [r.index for r in readings], readings[8].value, round(readings[8].distance, 9)
+    ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 260, 0.26)
     """
-    if mount.kind is SensorKind.FLOOR:
-        return floor_value(scene, sensor_point(state.pose, mount), profile.floor_characteristic)
-    return distance_value(state.pose, mount, shapes, profile.distance_characteristic)
+    shapes = obstacle_shapes(scene)
+    mounts = sorted(profile.sensors, key=lambda mount: mount.index)
+    return tuple(
+        _floor_reading(state.pose, mount, scene, profile.floor_characteristic)
+        if mount.kind is SensorKind.FLOOR
+        else _distance_reading(state.pose, mount, shapes, profile.distance_characteristic)
+        for mount in mounts
+    )
 
 
 def read_all_sensors(state: RobotState, profile: RobotProfile, scene: Scene) -> list[int]:
@@ -121,6 +189,4 @@ def read_all_sensors(state: RobotState, profile: RobotProfile, scene: Scene) -> 
     >>> len(values), all(isinstance(v, int) for v in values), values[:2]
     (10, True, [100, 100])
     """
-    shapes = obstacle_shapes(scene)
-    mounts = sorted(profile.sensors, key=lambda mount: mount.index)
-    return [_sensor_value(state, profile, scene, shapes, mount) for mount in mounts]
+    return [reading.value for reading in sense(state, profile, scene)]

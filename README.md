@@ -27,11 +27,12 @@ robiemu/
 │   ├── __main__.py              # Start: python -m robiemu
 │   ├── app.py                   # Composition Root
 │   ├── config.py                # Einstellungen, Kommandozeile
-│   ├── model/                   # Simulation (ab M1)
+│   ├── model/                   # Simulation: Geometrie, Szene, Robot, Kinematik, Kollision, Sensoren, Fassade
 │   ├── controller/
 │   │   ├── web/                 # FastAPI-App, WebSocket, Nachrichten
 │   │   └── tcp/                 # TCP-Schnittstelle (ab M7)
 │   └── view/static/             # index.html, css/, js/
+├── examples/headless_demo.py   # Simulation ohne Webserver (M6)
 ├── tests/
 │   ├── architecture/            # Abhängigkeitsregeln, Doctest-Pflicht
 │   ├── integration/             # Webserver, WebSocket, Programmstart
@@ -61,6 +62,16 @@ python -m robiemu --help             # alle Optionen
 Beenden mit `Ctrl+C`. Auf der Startseite zeigt das Panel „Verbindung zum
 Server“, ob die WebSocket-Verbindung steht („verbunden“), welche
 Server-Version läuft und wie lange ein Ping hin und zurück dauert.
+
+## Headless-Demo (ohne Webserver)
+
+Zeigt die Simulation im Terminal: Der Robi fährt auf eine Wand zu, bleibt an
+ihr stehen (die Zeit läuft weiter, Position und Encoder bleiben gleich), fährt
+zurück, danach wird die Simulation zurückgesetzt.
+
+```bash
+python examples/headless_demo.py
+```
 
 ## Tests ausführen
 

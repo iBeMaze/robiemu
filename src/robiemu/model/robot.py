@@ -160,21 +160,32 @@ class RobotProfile:
         if self.collision_radius < needed - EPS:
             raise ValueError(f"Kollisionskreis umschliesst Kontur und Räder nicht (benötigt >= {needed:.4f} m)")
 
+    def wheel_outlines(self) -> tuple[tuple[Vec2, ...], ...]:
+        """Beide Radrechtecke (Draufsicht) als geordnete Polygone im lokalen System (links, rechts).
+
+        >>> from robiemu.model.profiles import ROBI_V4_1
+        >>> left, right = ROBI_V4_1.wheel_outlines()
+        >>> [v.rounded(4) for v in left]
+        [Vec2(x=-0.0325, y=0.057), Vec2(x=0.0325, y=0.057), Vec2(x=0.0325, y=0.083), Vec2(x=-0.0325, y=0.083)]
+        """
+        half_length, half_width = self.wheel_diameter / 2, self.wheel_width / 2
+        return tuple(
+            (
+                Vec2(-half_length, y - half_width), Vec2(half_length, y - half_width),
+                Vec2(half_length, y + half_width), Vec2(-half_length, y + half_width),
+            )
+            for y in (self.wheel_base / 2, -self.wheel_base / 2)
+        )
+
     def wheel_corners(self) -> tuple[Vec2, ...]:
-        """Ecken beider Radrechtecke (Draufsicht) im lokalen System; Räder bei y = ±b/2.
+        """Alle Ecken beider Radrechtecke im lokalen System (für den Kollisionsradius).
 
         >>> from robiemu.model.profiles import ROBI_V4_1
         >>> corners = ROBI_V4_1.wheel_corners()
         >>> len(corners), round(max(c.y for c in corners), 4), round(max(c.x for c in corners), 4)
         (8, 0.083, 0.0325)
         """
-        half_length, half_width = self.wheel_diameter / 2, self.wheel_width / 2
-        return tuple(
-            Vec2(x, side * self.wheel_base / 2 + dy)
-            for side in (1, -1)
-            for x in (-half_length, half_length)
-            for dy in (-half_width, half_width)
-        )
+        return tuple(corner for outline in self.wheel_outlines() for corner in outline)
 
     @property
     def max_angular_speed(self) -> float:

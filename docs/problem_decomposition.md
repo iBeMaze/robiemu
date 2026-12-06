@@ -107,12 +107,13 @@ RobiEmu
 │   │   │   └── ƒ floor_value(scene, point, characteristic) → int  (floor_color_at, Punktmessung)
 │   │   └── ƒ read_all_sensors(state, profile, scene) → list[int]  (sortiert nach Index, SEN-12)
 │   │
-│   └── 1.7 Simulation (simulation) – Fassade, einziger Einstieg für Controller
-│       ├── ƒ step(dt): Kinematik → Kollision → Encoder
-│       ├── Befehle: drive, turn, set_wheel_speeds, stop, set_pattern_led
-│       ├── Abfragen: sensor_values(), snapshot()
-│       ├── Szenen-Bearbeitung: move_object, rotate_object, remove_object, reset
-│       └── Steuerstatus: connection_state (idle / in use), paused (beim Ziehen)
+│   └── 1.7 Simulation (simulation) ✅ M6 – Fassade, einziger Einstieg für Controller
+│       ├── Zustand: scene, initial_scene, profile, state, time, paused, client_connected
+│       ├── step(dt): collision.move_in_scene (Kinematik + Kollision + Encoder), Zeit += dt (auch blockiert)
+│       ├── Befehle: drive, turn, set_left_speed, set_right_speed, stop, set_pattern_led (auch in Pause)
+│       ├── Abfragen: sensor_values(), snapshot() → Snapshot / RobotSnapshot / SensorReading (sensors.sense)
+│       ├── Szene: move_object / rotate_object (inkl. "robot"), remove_object, load_scene, reset
+│       └── Status: set_paused, set_client_connected (Trennen → Motoren stoppen)
 │
 ├── 2 Controller (robiemu.controller)
 │   ├── 2.1 Befehlsschicht (commands) – gemeinsam für TCP und Web (DRY)

@@ -98,11 +98,11 @@ def _check_positive(name: str, value: float) -> None:
         raise ValueError(f"{name} muss positiv sein: {value}")
 
 
-def _check_dt(dt: float) -> None:
+def check_time_step(dt: float) -> None:
     """Zeitschritt muss endlich und ≥ 0 sein.
 
-    >>> _check_dt(0.0)
-    >>> _check_dt(-0.01)
+    >>> check_time_step(0.0)
+    >>> check_time_step(-0.01)
     Traceback (most recent call last):
     ...
     ValueError: Zeitschritt muss endlich und >= 0 sein: -0.01
@@ -141,7 +141,7 @@ def integrate_pose(pose: Pose, v_left: float, v_right: float, wheel_base: float,
     ...
     ValueError: wheel_base muss positiv sein: -0.14
     """
-    _check_dt(dt)
+    check_time_step(dt)
     _check_finite("v_left", v_left)
     _check_finite("v_right", v_right)
     _check_positive("wheel_base", wheel_base)
@@ -169,7 +169,7 @@ def wheel_rotation(speed: float, wheel_diameter: float, dt: float) -> float:
     ...
     ValueError: wheel_diameter muss positiv sein: 0.0
     """
-    _check_dt(dt)
+    check_time_step(dt)
     _check_finite("speed", speed)
     _check_positive("wheel_diameter", wheel_diameter)
     return speed * dt / (wheel_diameter / 2)

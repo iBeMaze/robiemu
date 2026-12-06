@@ -258,3 +258,34 @@ def test_example_scene_reference_values() -> None:
     scene = example_scene()
     assert read_all_sensors(RobotState(scene.robot_start), P, scene) == [100, 100, 1000, 1000, 983, 983, 690, 690, 260, 260]
     assert obstacle_shapes(scene)  # Randwände aktiv
+
+
+# --------------------------------------------------------------------------- Regression F-27, F-28
+
+
+@pytest.mark.parametrize(("color", "value", "message"), [
+    ("#2ecc71", 300, "grün muss dunkel"),
+    ("#2ECC71", 399, "grün muss dunkel"),            # Gross-/Kleinschreibung
+    ("#90ee90", 100, "grün muss dunkel"),            # jeder grüne Farbton
+    ("#ffffff", 400, "weiss muss hell"),
+    ("#FFFFFF", 900, "weiss muss hell"),
+    ("#000000", 399, "schwarz muss dunkel"),
+])
+def test_overrides_cannot_violate_light_dark_semantics(color: str, value: int, message: str) -> None:
+    """F-27: Overrides dürfen SEN-07/SEN-08 nicht verletzen."""
+    with pytest.raises(ValueError, match=message):
+        FloorCharacteristic(100, 900, 700, 400, overrides=((color, value),))
+
+
+def test_valid_overrides_are_still_allowed() -> None:
+    """Gegenprobe F-27: semantikkonforme Overrides und andere Farben bleiben möglich."""
+    c = FloorCharacteristic(100, 900, 700, 400, overrides=(("#2ecc71", 650), ("#ffffff", 120), ("#000000", 950), ("#808080", 50)))
+    assert (c.value("#2ecc71"), c.value("#ffffff"), c.value("#000000"), c.value("#808080")) == (650, 120, 950, 50)
+
+
+@pytest.mark.parametrize(("max_range", "per_meter"), [(1e200, 1e200), (1e308, 10.0)])
+def test_distance_characteristic_product_must_be_finite(max_range: float, per_meter: float) -> None:
+    """F-28: Einzelwerte endlich, Produkt unendlich → ValueError statt OverflowError in no_hit_value."""
+    with pytest.raises(ValueError, match="muss endlich sein"):
+        DistanceCharacteristic(max_range=max_range, values_per_meter=per_meter)
+

@@ -3244,6 +3244,11 @@ Beginne noch nicht mit M6. Zuerst erfolgt die unabhängige Codeprüfung von M5.
 Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 
 - `pytest` → `477 passed, 1 warning`; `pytest .` → `477 passed, 1 warning`.
+- **Nachtrag nach Commit und Push:** Commit `4a7b129` („feat: implement M5
+  distance and floor sensor simulation“, 16 Dateien, +1138/−30). Vor dem Push:
+  `origin/main` = `07eaaff`, ahead/behind `0 1`. Push:
+  `07eaaff..4a7b129  main -> main`; danach `origin/main` = `HEAD` = `4a7b129`.
+  Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - `--verify` → `OK`.
 - Konsistenzprüfung: 11 von 11 Punkten OK (nach Korrektur), ENV-12
   vorhanden. Querverweise: keine undefinierten oder doppelten IDs.
@@ -3264,6 +3269,427 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 - Eine Konsistenzprüfung gegen das ausführbare Profil statt gegen
   abgeschriebene Zahlen stellt sicher, dass Dokumente und Code dieselben
   Werte nennen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 021 – Aufruf /dataviz ohne Auftrag (Rückfrage)
+
+<!-- prompt-meta: {"number": 21, "sha256": "77b515fc3d7860b9c1119b3ac8de7fdf0111e2bcc899200a5e275030e40f15b9", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:51:44+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:51:44 +0100
+
+### Originalprompt
+
+```text
+/dataviz
+```
+
+### Ziel des Prompts
+
+Aufruf des Skills `/dataviz` (Anleitung für Datenvisualisierungen). Ein
+konkreter Visualisierungsauftrag (Daten, Zweck, Ausgabeform) wurde nicht
+genannt. Der erfasste Originalprompt ist der Skill-Text, den der Hook als
+Benutzerprompt aufgezeichnet hat.
+
+### Umsetzung durch die KI
+
+- Keine Visualisierung erstellt, weil Ziel und Daten unklar sind. Gemäss
+  `CLAUDE.md` werden ungeklärte Anforderungen nicht eigenmächtig festgelegt.
+- Rückfrage an den Benutzer mit Vorschlägen aus vorhandenen Projektdaten:
+  - Testanzahl pro Meilenstein (70 → 146 → 240 → 337 → 408 → 477)
+  - Performance-Messwerte aus `collision_model.md` §5
+  - Mutationsproben pro Meilenstein
+- **Tatsächlicher Ablauf (nachgetragen in Prompt 024):** Die Rückfrage wurde
+  als Auswahldialog (`AskUserQuestion`) mit vier Optionen gestellt
+  (Testanzahl je Meilenstein, Performance-Messwerte, Mutationsproben, etwas
+  anderes). Der Benutzer hat den Dialog **abgelehnt** („The user doesn't want
+  to proceed with this tool use“), die Anfrage wurde unterbrochen. Es wurde
+  **keine** Visualisierung erstellt und keine Datei ausser diesem Eintrag
+  geändert. Der nächste Prompt (022) bezog sich nicht auf `/dataviz`, sondern
+  setzte mit der M5-Freigabe und M6 fort.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (Eintrag 021). Kein Code geändert.
+
+### Tests und Testergebnisse
+
+Keine (keine Umsetzung).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+- Der Hook erfasst bei Skill-Aufrufen den expandierten Skill-Text als
+  Originalprompt. Das ist korrekt erfasst (unverändert), aber umfangreich.
+- Eine Rückfrage per Auswahldialog kann abgelehnt werden; danach wird nicht
+  eigenmächtig weitergearbeitet, sondern auf den nächsten Prompt gewartet.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 022 – Findings F-27/F-28, M6 Simulation-Fassade und Headless-Demo
+
+<!-- prompt-meta: {"number": 22, "sha256": "12b3debb8c595fd193c1bb9d6571f68c87a453ddd84afc9aaafab006c242dd0f", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T15:54:35+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 15:54:35 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M5 wurde unabhängig anhand des GitHub-Commits 4a7b129 überprüft und wird freigegeben.
+
+Dokumentiere folgende zusätzliche Review-Findings und überprüfe sie kritisch:
+
+- F-27: Farb-Overrides in FloorCharacteristic können die Anforderungen SEN-07 und SEN-08 verletzen. Beispielsweise kann für eine grüne Bodenmarkierung ein Wert unter 400 definiert werden. Stelle sicher, dass Overrides die festgelegte Hell-Dunkel-Semantik für Weiss, Schwarz und Grün nicht verletzen. Ergänze Regressionstests.
+- F-28: max_range und values_per_meter werden einzeln auf endliche Werte geprüft. Ihr Produkt kann trotzdem unendlich werden und in no_hit_value einen OverflowError verursachen. Ergänze die notwendige Validierung und einen Regressionstest.
+
+Beginne anschliessend mit M6 gemäss implementation_plan.md, problem_decomposition.md und dem Schnittstellenvertrag in architecture.md §3.1.
+
+**Implementiere model/simulation.py als zentrale Fassade des Models.**
+
+Die Simulation verwaltet:
+- Aktuelle Szene.
+- Ursprüngliche Szene für Reset.
+- RobotProfile.
+- RobotState.
+- Simulationszeit.
+- Pause-Status.
+- TCP-Verbindungsstatus.
+
+Implementiere die vorgesehenen Funktionen für:
+- Simulationsschritte.
+- Motorbefehle.
+- Sensorabfragen.
+- Pattern-LEDs.
+- Szenenbearbeitung.
+- Laden und Zurücksetzen einer Szene.
+- Pause und Fortsetzen.
+- Verbindungsstatus.
+- Snapshots.
+
+**Verhaltensregeln:**
+
+- Verwende ausschliesslich die bestehenden Model-Funktionen für Kinematik, Kollisionsberechnung, Encoder und Sensoren.
+- Vermeide doppelte Business-Logik.
+- Die Simulationszeit wird ausschliesslich über dt fortgeschrieben, nicht über eine Systemuhr.
+- Bei einer mechanisch blockierten Bewegung läuft die Simulationszeit weiter.
+- Während einer Pause bleiben Pose, Encoder und Simulationszeit unverändert.
+- Sensorabfragen und Szenenbearbeitungen funktionieren weiterhin während der Pause.
+- Motorbefehle können während einer Pause entgegengenommen werden.
+- Beim manuellen Verschieben oder Drehen des Robi ändern sich die Encoder nicht.
+- Die reservierte ID robot ermöglicht das Verschieben und Drehen des Roboters, aber nicht dessen Entfernen.
+- Beim Trennen eines TCP-Clients werden die Motoren gestoppt.
+- Ein Reset stellt den ursprünglichen Szenenzustand, die Startpose, Motorbefehle, Encoder, LEDs und die Simulationszeit wieder her.
+- Der tatsächliche TCP-Verbindungsstatus bleibt bei Reset und Szenenwechsel erhalten.
+- Ungültige Aktionen dürfen keine teilweise veränderten Zustände hinterlassen.
+
+**Snapshots:**
+
+- Definiere unveränderliche Snapshot-Datenstrukturen.
+- Orientiere dich am späteren WebSocket-Vertrag in architecture.md §3.3.
+- Enthalten sein sollen insbesondere Pose, Motor-Sollwerte, Encoder, LEDs, Sensorwerte, Sensorpositionen, Roboterkontur, Szene, Simulationszeit und Status.
+- Bereite die Sensorstrahlen bzw. tatsächlichen geometrischen Trefferpunkte für die spätere Visualisierung vor. Leite Trefferpunkte nicht aus gerundeten Sensorwerten ab.
+- Vermeide doppelte Sensorberechnungen innerhalb desselben Snapshots.
+- Ein bereits erstellter Snapshot darf sich durch spätere Simulationsschritte nicht verändern.
+- JSON-Serialisierung, TCP-Port, Peer-Adresse und Transportlogik gehören nicht ins Model. Diese Informationen ergänzt später der Controller.
+- Die Snapshot-Erstellung darf keine Seiteneffekte verursachen.
+
+**Headless Demo:**
+
+Erstelle ein einfaches Demo-Skript, welches ohne Webserver und ohne TCP-Verbindung ausgeführt werden kann.
+
+Das Skript soll:
+1. Eine geeignete Szene mit einer Wand laden.
+2. Den Robi vorwärtsfahren lassen.
+3. Pose, Simulationszeit, Sensorwerte und Encoder regelmässig ausgeben.
+4. Den Robi sichtbar anhand der ausgegebenen Werte an der Wand stoppen lassen.
+5. Rückwärtsfahren demonstrieren.
+6. Die Simulation zurücksetzen.
+
+Dokumentiere den Aufruf im README.
+
+**Tests:**
+
+- Mehrschritt-Simulation mit bekannten Ergebnissen.
+- Freie Fahrt und Kollision.
+- Sensorwerte vor, während und nach einer Bewegung.
+- Hindernis entfernen und weiterfahren.
+- Pause und Fortsetzen.
+- Motorbefehle während Pause.
+- Robi manuell verschieben und drehen.
+- Unveränderte Encoder bei manueller Positionierung.
+- Reset und Szenenwechsel.
+- Verbindungsstatus bei Reset.
+- Motorstopp beim Trennen.
+- Unveränderlichkeit früherer Snapshots.
+- Konsistenz der Snapshot-Daten.
+- Ungültige Aktionen ohne teilweise Zustandsänderung.
+- Deterministische Ergebnisse bei gleicher Befehlsfolge und gleichen Zeitschritten.
+
+Stelle vor der Implementierung die Teilprobleme, Datenstrukturen und Funktionssignaturen kurz vor.
+
+Implementiere anschliessend bottom-up gemäss CLAUDE.md mit Doctests und ergänzenden Unit-Tests.
+
+Führe sämtliche Tests mit pytest und pytest . aus. Führe auch das Headless-Demo tatsächlich aus und dokumentiere die Ergebnisse im Prompt-Tagebuch.
+
+Keine Performance-Optimierungen ohne nachgewiesenen Bedarf.
+
+Beginne noch nicht mit M7a oder M7b. Erstelle keinen Commit und verändere Webserver, Controller und View nicht.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+M5 freigegeben (Commit `4a7b129`). F-27 (Overrides verletzen Semantik) und
+F-28 (Produkt-Overflow) beheben. M6 umsetzen: `model/simulation.py` als
+Fassade mit Snapshots, Headless-Demo, Tests. Kein M7, kein Commit, Webserver
+unverändert.
+
+### Umsetzung durch die KI
+
+- **F-27/F-28** am Code bestätigt (`#2ecc71 → 300` akzeptiert;
+  `OverflowError` bei `1e200 · 1e200`). Behoben: `_check_override_semantics`
+  bzw. Prüfung, dass das Produkt endlich ist. Regressionstests; Gegenprobe
+  gegen `4a7b129`: `8 failed, 1 passed`.
+- **Vorarbeiten:** `check_time_step` öffentlich, `RobotProfile.wheel_outlines()`,
+  `sensors.sense()` mit `SensorReading` als einziger Rechenweg
+  (`read_all_sensors` darauf zurückgeführt).
+- **`simulation.py`:** `Simulation`, `Snapshot`, `RobotSnapshot`; Verhalten wie
+  vorgegeben. Pause bleibt bei Reset erhalten (Festlegung der KI, dokumentiert).
+- **Demo** `examples/headless_demo.py`, im README dokumentiert, Integrationstest.
+- **Dokumente:** `architecture.md` §3.1/§3.3, `problem_decomposition.md` 1.7,
+  `implementation_plan.md` (M6 ✅), README, `review_findings.md` (F-27/F-28).
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/model/simulation.py`, `examples/headless_demo.py`,
+  `tests/unit/test_simulation.py`, `tests/integration/test_headless_demo.py`
+- Geändert: `characteristics.py`, `kinematics.py`, `robot.py`, `sensors.py`,
+  `tests/unit/test_sensors.py`, Dokumente
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16.
+
+- `pytest` und `pytest .`: je `560 passed, 1 warning`. `--verify` → `OK`.
+- **Demo tatsächlich ausgeführt:** Start x = 0.3000, vorne 580; Kontakt
+  ab t = 6 s bei x = 0.8498 (vorne 30, Encoder 1421, Zeit läuft weiter);
+  rückwärts bis x = 0.5566; nach Reset wieder x = 0.3000, Encoder 0.
+  „Stopp an der Wand bei x = 0.8498 m (erwartet 0.8498 m)“. Bodensensoren 700
+  über dem grünen Streifen (t = 3 s und 11 s).
+- **Mutationsprobe M6:** SM1–SM8 alle erkannt (1–4 failed). SM6 musste mit
+  eindeutigem Anker wiederholt werden (siehe Fehler).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Zwei falsche Doctest-Erwartungen (Kontakt auf 9 Stellen statt ± EPS;
+  Snapshot-Beispiel in der Spielfeldecke überlappt die Randwände).
+- **Wertlose Zusicherung** `assert … or True` im eigenen Pause-Test; ersetzt.
+- SM6-Mutation zunächst nicht eingebaut (Muster doppelt); das „66 passed“
+  war deshalb kein Befund. Mit eindeutigem Anker: `3 failed`.
+
+### Korrekturen und Erkenntnisse
+
+- Ein einziger Rechenweg für Sensoren (`sense`) verhindert Abweichungen
+  zwischen Werten und Trefferpunkten.
+- Mutationsergebnisse nur werten, wenn die Mutation nachweislich eingebaut
+  wurde.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 023 – Webserver starten (läuft bereits)
+
+<!-- prompt-meta: {"number": 23, "sha256": "2068c666be9e31864df2f5ddf36cc297ce59abbee8fa76331eac7d985b0f099e", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-05T16:07:59+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-05 16:07:59 +0100
+
+### Originalprompt
+
+```text
+start webserver
+```
+
+### Ziel des Prompts
+
+Die Webapp lokal starten.
+
+### Umsetzung durch die KI
+
+- Port 8000 antwortet mit `200`; der Prozess `.venv/bin/python -m robiemu`
+  (PID 333276) läuft seit Prompt 012. Kein zweiter Start (Portkonflikt) und
+  kein Neustart nötig: Der Web-Code ist seit M0 unverändert, seither wurde nur
+  Model-Code geändert.
+- Die Oberfläche zeigt weiterhin die M0-Startseite. Die Simulation ist im
+  Browser erst ab M9 sichtbar.
+- Dieser Prompt und Prompt 024 wurden zusammen gesendet und gemeinsam
+  bearbeitet.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (Eintrag 023). Kein Code geändert.
+
+### Tests und Testergebnisse
+
+- `GET http://127.0.0.1:8000/` → `200`.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Keine.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 024 – M6-Freigabe: Pause-Semantik, Eintrag 021, Prüfungen, Commit und Push
+
+<!-- prompt-meta: {"number": 24, "sha256": "50f5172c6c75595500903db77c7ed9ca72cde1477c7ba94d6be5089de913746c", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-06T10:13:44+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 10:13:44 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M6 wird auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Deine zusätzliche Designentscheidung, den Pause-Status bei Reset und Szenenwechsel beizubehalten, wird akzeptiert.
+
+Der Pause-Status ist unabhängig vom Simulationszustand und wird ausschliesslich bewusst durch den Benutzer verändert. Reset und Szenenwechsel setzen weiterhin Motoren, Encoder, LEDs, Pose und Simulationszeit zurück. Der Pause-Status und der tatsächliche TCP-Verbindungsstatus bleiben erhalten.
+
+Überprüfe, dass diese Semantik dokumentiert und getestet ist.
+
+Vervollständige den Eintrag 021 im Prompt-Tagebuch bezüglich der abgebrochenen Rückfrage zu /dataviz. Dokumentiere ausschliesslich den tatsächlichen Ablauf.
+
+Überprüfe vor dem Commit:
+
+- Alle 560 Tests bestehen mit pytest und pytest .
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle Mutationen wurden vollständig rückgängig gemacht.
+- M6 ist im Implementierungsplan als abgeschlossen markiert.
+- F-27 und F-28 sind als behoben dokumentiert.
+- Die Snapshots sind vollständig unveränderlich.
+- Die Sensorwerte und geometrischen Trefferpunkte werden konsistent berechnet.
+- Das Headless-Demo ist im README dokumentiert und weiterhin ausführbar.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M6 simulation facade and headless demo
+
+Pushe auf origin/main.
+
+Beginne noch nicht mit M7a oder M7b. Zuerst erfolgt die unabhängige Codeprüfung von M6.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M6 vorläufig freigeben. Pause-Semantik akzeptiert: Der Pause-Status ist
+   unabhängig vom Simulationszustand und wird nur bewusst durch den Benutzer
+   geändert. Reset und Szenenwechsel setzen Motoren, Encoder, LEDs, Pose und
+   Zeit zurück; Pause- und tatsächlicher Verbindungsstatus bleiben. Prüfen,
+   dass das dokumentiert und getestet ist.
+2. Eintrag 021 (abgebrochene `/dataviz`-Rückfrage) mit dem tatsächlichen
+   Ablauf vervollständigen.
+3. Prüfpunkte:
+   - 560 Tests, `--verify`
+   - Mutationen rückgängig
+   - M6 ✅; F-27/F-28 behoben
+   - Snapshots unveränderlich; Sensorwerte und Trefferpunkte konsistent
+   - Demo im README und lauffähig
+   - keine Referenz- oder temporären Dateien
+4. Commit „feat: implement M6 simulation facade and headless demo“, Push.
+   Kein M7a/M7b.
+
+### Umsetzung durch die KI
+
+- **Pause-Semantik:**
+  - Zuweisungen an `_paused` gibt es nur im Konstruktor und in
+    `set_paused` (`grep`).
+  - Reset war bereits getestet (`test_reset_restores_everything_except_connection_and_pause`).
+    Beim **Szenenwechsel** fehlte die Pause-Prüfung. Ergänzt im
+    bestehenden `test_load_scene_switches_and_resets`, ohne neuen Test, damit
+    die Zahl von 560 Tests stimmt.
+  - Gegenprobe: Eine temporäre Mutation („`load_scene` setzt die Pause
+    zurück“) ergibt `1 failed`. Das Original ist wiederhergestellt.
+  - Dokumentation präzisiert im Modul-Docstring von `simulation.py` und in
+    `architecture.md` §3.1, mit Verweis auf beide Tests.
+- **Eintrag 021:** tatsächlichen Ablauf nachgetragen (Auswahldialog mit vier
+  Optionen vom Benutzer abgelehnt, keine Visualisierung erstellt, Prompt 022
+  setzte mit M5/M6 fort).
+- **Unveränderlichkeit strukturell geprüft:** rekursiv über alle Felder eines
+  Snapshots nach einer Simulation. Jede Dataclass ist `frozen`, es gibt keine
+  `list`/`dict`/`set`. Ergebnis: veränderliche Teile = keine.
+- **Konsistenz geprüft:** 500 Zufallsposen in der Beispielszene. Die
+  Snapshot-Werte stimmen mit `sensor_values()` und `read_all_sensors()`
+  überein. Für alle 2873 Treffer gilt: |hit − origin| = distance,
+  Wert = round(distance · 1000), Treffer liegt auf einem Hindernisrand.
+  Abweichungen = 0.
+- **Mutationsrückstände:** direkte Suche in 9 Modulen. Zwei Treffer in
+  `simulation.py` waren **falsch positiv** (legitime Initialisierung im
+  Konstruktor, Zeilen 142/143). Die spezifischen Mutantenkontexte (im `reset`
+  bzw. nach `self.reset()`) sind nicht vorhanden.
+- **Commit und Push:** siehe Nachtrag.
+
+### Betroffene Dateien
+
+- Dieser Prompt: `src/robiemu/model/simulation.py` (nur Docstring),
+  `tests/unit/test_simulation.py` (erweiterte Zusicherung),
+  `docs/architecture.md`, `docs/prompt_diary.md` (Einträge 021, 023, 024)
+- Commit zusätzlich der M6-Stand aus Prompt 022
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- Reset- und Szenenwechsel-Tests: `2 passed`. Gegenprobe Pause:
+  `1 failed` (erwartet).
+- `pytest` → `560 passed, 1 warning`; `pytest .` → `560 passed, 1 warning`.
+- `--verify` → `OK`.
+- Demo erneut ausgeführt: „Stopp an der Wand bei x = 0.8498 m (erwartet
+  0.8498 m)“, nach Reset x = 0.3000, Encoder 0.
+- M6 ✅, F-27/F-28 „behoben (M6, Prompt 022)“, Demo im README; Index 15
+  Dateien, keine verdächtigen.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Die Rückstandsprüfung meldete zwei Muster, die zu allgemein formuliert
+  waren und auch legitimen Code treffen. Erst die Kontextprüfung zeigte,
+  dass sie falsch positiv waren. Code wurde deswegen nicht geändert.
+
+### Korrekturen und Erkenntnisse
+
+- Suchmuster für Mutationsrückstände müssen den Kontext der Mutation
+  enthalten, nicht nur die eingefügte Zeile.
+- Eine strukturelle Prüfung (rekursiv über alle Felder) belegt die
+  Unveränderlichkeit stärker als ein einzelner Beispieltest.
 
 ### Manuelle Verifikation durch den Benutzer
 

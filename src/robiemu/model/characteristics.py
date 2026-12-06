@@ -11,7 +11,8 @@ Annahmen (PAR-01…05, Kalibrierung offen: OQ-16).
 
 Bodenkennlinie, in dieser Reihenfolge:
 
-1. ``overrides``: exakte Farbe → Wert (optional).
+1. ``overrides``: exakte Farbe → Wert (optional). Overrides für Weiss, Schwarz
+   und grüne Farbtöne müssen deren Hell-Dunkel-Klasse einhalten (F-27).
 2. **Grüner Farbton** (G > R und G > B): ``green_value``. Diese Regel sichert
    SEN-08 unabhängig von der Helligkeit des Grüns; reine Luma würde helle
    Grüntöne als hell einstufen.
@@ -77,6 +78,28 @@ def _require_int(name: str, value: int) -> None:
         raise ValueError(f"{name} muss eine Ganzzahl >= 0 sein: {value}")
 
 
+def _check_override_semantics(color: str, value: int, threshold: int) -> None:
+    """Overrides dürfen die Semantik nicht verletzen: Weiss hell, Schwarz und Grün dunkel (F-27).
+
+    >>> _check_override_semantics("#808080", 50, 400)            # Grau: frei wählbar
+    >>> _check_override_semantics("#2ECC71", 300, 400)
+    Traceback (most recent call last):
+    ...
+    ValueError: Override #2ECC71 -> 300 verletzt die Semantik: grün muss dunkel sein (>= 400)
+    >>> _check_override_semantics("#FFFFFF", 400, 400)
+    Traceback (most recent call last):
+    ...
+    ValueError: Override #FFFFFF -> 400 verletzt die Semantik: weiss muss hell sein (< 400)
+    """
+    normalized = color.lower()
+    if normalized == "#ffffff" and value >= threshold:
+        raise ValueError(f"Override {color} -> {value} verletzt die Semantik: weiss muss hell sein (< {threshold})")
+    if normalized == "#000000" and value < threshold:
+        raise ValueError(f"Override {color} -> {value} verletzt die Semantik: schwarz muss dunkel sein (>= {threshold})")
+    if is_greenish(color) and value < threshold:
+        raise ValueError(f"Override {color} -> {value} verletzt die Semantik: grün muss dunkel sein (>= {threshold})")
+
+
 @dataclass(frozen=True)
 class DistanceCharacteristic:
     """Kennlinie der Distanzsensoren: Distanz (m) → Ganzzahl.
@@ -96,11 +119,21 @@ class DistanceCharacteristic:
         Traceback (most recent call last):
         ...
         ValueError: max_range muss endlich und positiv sein: inf
+
+        Auch das Produkt (grösster Sensorwert) muss endlich sein (F-28):
+
+        >>> DistanceCharacteristic(max_range=1e200, values_per_meter=1e200)
+        Traceback (most recent call last):
+        ...
+        ValueError: max_range * values_per_meter muss endlich sein: inf
         """
         for name in ("max_range", "values_per_meter"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} muss endlich und positiv sein: {value}")
+        product = self.max_range * self.values_per_meter
+        if not math.isfinite(product):
+            raise ValueError(f"max_range * values_per_meter muss endlich sein: {product}")
 
     @property
     def no_hit_value(self) -> int:
@@ -147,15 +180,16 @@ class FloorCharacteristic:
         """
         for name in ("white_value", "black_value", "green_value", "dark_threshold"):
             _require_int(name, getattr(self, name))
-        for color, value in self.overrides:
-            hex_to_rgb(color)
-            _require_int(f"overrides[{color}]", value)
         t = self.dark_threshold
         if not (self.white_value < t <= self.black_value and self.green_value >= t):
             raise ValueError(
                 f"Kennlinie verletzt hell < {t} <= dunkel/grün: weiss {self.white_value}, "
                 f"schwarz {self.black_value}, grün {self.green_value}"
             )
+        for color, value in self.overrides:
+            hex_to_rgb(color)
+            _require_int(f"overrides[{color}]", value)
+            _check_override_semantics(color, value, t)
 
     def value(self, color: str) -> int:
         """Sensorwert für eine Bodenfarbe.

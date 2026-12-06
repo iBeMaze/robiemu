@@ -119,34 +119,54 @@ nur die Zielposition. Ob die Position zulässig ist, entscheidet das Model.
 
 ### 3.1 Model-Fassade `Simulation` (Vertrag für beide Controller)
 
+Umgesetzt in M6 (`model/simulation.py`):
+
 ```python
 class Simulation:
-    def __init__(self, scene: Scene, profile: RobotProfile) -> None: ...
+    def __init__(self, scene: Scene, profile: RobotProfile = ROBI_V4_1) -> None: ...
+
+    # Lesezugriff (Eigenschaften): scene, initial_scene, profile, state, time, paused, client_connected
 
     # Zeit
-    def step(self, dt: float) -> None: ...                 # dt in Sekunden
+    def step(self, dt: float) -> None: ...                 # dt in s, immer geprüft; Pause: keine Wirkung
 
-    # Robi-Befehle (aus TCP oder Web)
-    def drive(self, speed: int) -> None: ...
-    def turn(self, speed: int) -> None: ...
-    def set_left_speed(self, speed: int) -> None: ...
-    def set_right_speed(self, speed: int) -> None: ...
+    # Robi-Befehle (aus TCP oder Web); auch während der Pause
+    def drive(self, speed: float) -> None: ...             # Begrenzung auf [-100, 100] im Model
+    def turn(self, speed: float) -> None: ...
+    def set_left_speed(self, speed: float) -> None: ...
+    def set_right_speed(self, speed: float) -> None: ...
     def stop(self) -> None: ...
-    def set_pattern_led(self, row: int, col: int, value: int) -> None: ...
-    def sensor_values(self) -> list[int]: ...              # Länge = Anzahl Sensoren im Profil
+    def set_pattern_led(self, row: int, col: int, on: bool) -> None: ...   # Typen/Parsing im Controller (F-22, M7)
+    def sensor_values(self) -> list[int]: ...              # nach Index, Länge = Anzahl Sensoren
 
-    # Szene (nur Web)
-    def move_object(self, object_id: str, x: float, y: float) -> None: ...      # m
-    def rotate_object(self, object_id: str, angle: float) -> None: ...          # rad, relativ (M2)
+    # Szene (nur Web); "robot" = Robi: verschieben (Achsmitte) und drehen (um Achse), nicht entfernen
+    def move_object(self, object_id: str, x: float, y: float) -> None: ...      # m, Encoder unverändert
+    def rotate_object(self, object_id: str, angle: float) -> None: ...          # rad, relativ
     def remove_object(self, object_id: str) -> None: ...
-    def load_scene(self, scene: Scene) -> None: ...
-    def reset(self) -> None: ...
-    def set_paused(self, paused: bool) -> None: ...        # z. B. während Robi gezogen wird
+    def load_scene(self, scene: Scene) -> None: ...        # wird neue Ursprungsszene, danach reset()
+    def reset(self) -> None: ...                           # Szene, Startpose, Befehle, Encoder, LEDs, Zeit
+    def set_paused(self, paused: bool) -> None: ...
 
     # Status
-    def set_client_connected(self, connected: bool) -> None: ...
-    def snapshot(self) -> Snapshot: ...                     # unveränderliche Momentaufnahme
+    def set_client_connected(self, connected: bool) -> None: ...   # False → Motoren stoppen
+    def snapshot(self) -> Snapshot: ...                    # unveränderlich, ohne Seiteneffekte
 ```
+
+Verhalten: Jede Aktion berechnet zuerst und übernimmt erst bei Erfolg.
+Ungültige Aktionen werfen `ValueError` bzw. `KeyError` ohne Teiländerung.
+`reset` und `load_scene` setzen Motoren, Encoder, LEDs, Pose und
+Simulationszeit zurück und erhalten den **tatsächlichen Verbindungsstatus**
+sowie den **Pause-Status**. Der Pause-Status ist unabhängig vom
+Simulationszustand und wird ausschliesslich bewusst durch den Benutzer über
+`set_paused` verändert (Vorschlag der KI in M6, akzeptiert in Prompt 024).
+Getestet: `test_reset_restores_everything_except_connection_and_pause`,
+`test_load_scene_switches_and_resets`.
+Snapshot-Typen: `Snapshot(time, paused, client_connected, scene, robot)`,
+`RobotSnapshot(pose, left_command, right_command, encoders, pattern_leds,
+sensors, outline, wheels, collision_center, collision_radius, overlapping)`,
+`SensorReading(index, kind, value, origin, direction, distance, hit, ray_end,
+color)`. Trefferpunkte sind geometrisch (nicht aus gerundeten Werten), und
+Sensoren werden pro Snapshot genau einmal berechnet (`sensors.sense`).
 
 Einheiten und Koordinatensystem (**ADR-15, festgelegt in Prompt 005**):
 **SI-Einheiten** (m, s, rad). Mathematisches System: x nach rechts, **y nach oben**,
@@ -312,6 +332,9 @@ def split_lines(
 | Puffer > `max_line_bytes` | `LineTooLongError` |
 
 ### 3.3 WebSocket-Vertrag (Controller ↔ View)
+
+> Grundlage ist der Model-`Snapshot` (§3.1). JSON-Serialisierung, `tcp_port`
+> und `peer` ergänzt der Web-Controller (M9/M10); sie gehören nicht ins Model.
 
 **Server → Browser** (`type: "snapshot"`, ca. 30 Hz, vollständiger Zustand, ADR-07):
 
