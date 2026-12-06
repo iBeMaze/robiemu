@@ -308,3 +308,22 @@ def test_integrate_pose_validates_physical_inputs(args, message: str) -> None:
 def test_wheel_rotation_validates_physical_inputs(args, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         wheel_rotation(*args)
+
+
+# --------------------------------------------------------------------------- Regression F-22
+
+
+@pytest.mark.parametrize(("row", "col", "on", "message"), [
+    (True, 0, True, "Ganzzahl"),            # bool als Index
+    (0, False, True, "Ganzzahl"),
+    (1.0, 0, True, "Ganzzahl"),             # float als Index
+    ("1", 0, True, "Ganzzahl"),             # Text als Index
+    (0, 0, "nein", "bool"),                 # Text als Zustand
+    (0, 0, 1, "bool"),                      # Ganzzahl als Zustand (Umwandlung im Controller)
+    (-1, 0, True, "ausserhalb"),
+    (0, 3, True, "ausserhalb"),
+])
+def test_pattern_led_types_are_validated(row, col, on, message: str) -> None:
+    """F-22: LED-Indizes echte Ganzzahlen (kein bool), Zustand echtes bool, Bereich 4x3."""
+    with pytest.raises(ValueError, match=message):
+        set_pattern_led(RobotState(ORIGIN), row, col, on)

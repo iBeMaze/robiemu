@@ -12,7 +12,7 @@
 | ADR-03 | TCP-Server mit `asyncio.start_server` in derselben Loop | vorgeschlagen |
 | ADR-04 | Echtzeit-Simulation mit festem Zeitschritt | vorgeschlagen |
 | ADR-05 | Model ohne Framework-Abhängigkeiten, Uhr von aussen | festgelegt (Prompt 003) / Umsetzung vorgeschlagen |
-| ADR-06 | Gemeinsame Befehlsschicht für beide Controller | vorgeschlagen |
+| ADR-06 | Gemeinsame Befehlsschicht für beide Controller | umgesetzt in M7a (Prompt 025) |
 | ADR-07 | Server-autoritativer Zustand, vollständige Snapshots per WebSocket | vorgeschlagen; ergänzt um Zustellung pro Client (F-03) |
 | ADR-08 | SVG statt Canvas für die Visualisierung | vorgeschlagen |
 | ADR-09 | Robotermodell und Sensorkennlinien als Daten (Profil) | vorgeschlagen; Default-Profil Robi V4.1 festgelegt (Prompt 005); Sensorkennlinien umgesetzt in M5 (Prompt 019) |
@@ -22,7 +22,7 @@
 | ADR-13 | Original-Clientbibliothek als Test-Fixture | vorgeschlagen |
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
 | ADR-15 | SI-Einheiten und mathematisches Koordinatensystem im Model | festgelegt (Prompt 005); Dokumente nachziehen in Paket 4 |
-| ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | vorgeschlagen (Paket 2, Prompt 006) |
+| ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | **festgelegt** (Prompt 025), umgesetzt in M7b |
 
 ---
 
@@ -335,8 +335,36 @@
     Fehlersemantik.
   - Überlange Zeilen bis zum nächsten Zeilenende verwerfen: schonender, aber
     mehr Zustand (siehe OQ-28).
+- **Festlegung und Umsetzung (Prompt 025, M7b):** Maximal 1024 Bytes ohne
+  Zeilenende. `LineTooLongError.complete_lines` enthält die gültigen Zeilen vor
+  der überlangen Zeile (Abweichung vom Referenzentwurf, damit die
+  Antwortreihenfolge erhalten bleibt). Implementierung:
+  `controller/tcp/protocol.py`.
 - **Konsequenzen:**
   - Pro `read` werden `rest + data` kopiert. Weil der Rest auf 1024 Bytes
     begrenzt ist, ist das vernachlässigbar.
   - Zeilen nur mit Leerraum werden stillschweigend ignoriert.
+  - Überlange Requests sind die einzige Ausnahme von „genau eine Antwort pro
+    Request“ (COM-14, OQ-28, ADR-16):
+    
+    1. `split_lines` wirft `LineTooLongError`. Sie enthält in `complete_lines` die
+       gültigen, vollständigen Zeilen **vor** der überlangen Zeile, in
+       Reihenfolge.
+    2. Der Server (M8) beantwortet diese Zeilen noch normal, je genau eine Antwort
+       in Request-Reihenfolge.
+    3. Die überlange Zeile selbst erhält **keine** Antwort. Alles danach im selben
+       Datenblock und im Puffer wird verworfen.
+    4. Der Server protokolliert den Fehler, stoppt die Motoren und schliesst die
+       Verbindung.
+    
+    Das gilt **unabhängig von der Paketaufteilung**: Ob die gültigen Zeilen
+    in früheren Aufrufen von `split_lines` oder in `complete_lines` geliefert
+    werden, die Folge der beantworteten Requests ist dieselbe (Eigenschaftstest
+    `test_valid_requests_before_overlong_line_independent_of_packet_split`,
+    Prompt 027).
+    
+    Die `RobiAPI` sendet streng abwechselnd, also immer nur einen Request vor der
+    Antwort. Der Fall „gültige und überlange Requests im selben Block“ entsteht
+    deshalb nur bei Raw-Clients. Ein Client, der auf eine Antwort wartet, erhält
+    nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht.
 

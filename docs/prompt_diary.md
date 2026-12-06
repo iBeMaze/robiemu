@@ -3672,6 +3672,11 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
 - Reset- und Szenenwechsel-Tests: `2 passed`. Gegenprobe Pause:
   `1 failed` (erwartet).
 - `pytest` → `560 passed, 1 warning`; `pytest .` → `560 passed, 1 warning`.
+- **Nachtrag nach Commit und Push:** Commit `90eff89` („feat: implement M6
+  simulation facade and headless demo“, 15 Dateien, +1519/−56). Vor dem Push:
+  `origin/main` = `4a7b129`, ahead/behind `0 1`. Push:
+  `4a7b129..90eff89  main -> main`; danach `origin/main` = `HEAD` = `90eff89`.
+  Dieser Nachtrag ist erst im nächsten Commit enthalten.
 - `--verify` → `OK`.
 - Demo erneut ausgeführt: „Stopp an der Wand bei x = 0.8498 m (erwartet
   0.8498 m)“, nach Reset x = 0.3000, Encoder 0.
@@ -3690,6 +3695,454 @@ Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
   enthalten, nicht nur die eingefügte Zeile.
 - Eine strukturelle Prüfung (rekursiv über alle Felder) belegt die
   Unveränderlichkeit stärker als ein einzelner Beispieltest.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 025 – Findings F-29–F-31, M7a Befehlsschicht, M7b TCP-Protokoll
+
+<!-- prompt-meta: {"number": 25, "sha256": "da5009acc2a3cdabf087236bd06d7e3af30dce6b1551ce4a4482c33511a23eac", "session": "76d48b68-e10e-4f64-afc2-e3a8fe85b2df", "recorded": "2026-12-06T10:35:01+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 10:35:01 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="f97f">
+M6 wurde unabhängig anhand des GitHub-Commits 90eff89 überprüft und wird freigegeben.
+
+Dokumentiere folgende zusätzliche Review-Findings für M9:
+
+- F-29: move_object() und rotate_object() akzeptieren durch float() auch boolesche Werte und numerische Zeichenketten. Strikte Typvalidierung an der Schnittstelle ergänzen.
+- F-30: Die tiefe Unveränderlichkeit von Snapshots setzt unveränderliche Szenendaten voraus. Prüfe insbesondere programmatisch erzeugte Szenen mit Listen statt Tupeln.
+- F-31: Befindet sich ein Sensor innerhalb eines Hindernisses, entspricht der geometrische Trefferpunkt dem Sensorursprung und nicht dem Hindernisrand. Diese Ausnahmesemantik für die Visualisierung dokumentieren.
+
+Beginne anschliessend mit M7a und danach M7b gemäss implementation_plan.md, problem_decomposition.md, robi_api.md und test_strategy.md.
+
+Bearbeite beide Teilmeilensteine nacheinander und überprüfe jeweils die Abnahmekriterien.
+
+**M7a – Gemeinsame Befehlsschicht**
+
+Implementiere controller/commands.py.
+
+Definiere unveränderliche Command-Datentypen für:
+- Drive
+- Turn
+- SetLeftDriveSpeed
+- SetRightDriveSpeed
+- Stop
+- GetSensorValues
+- SetPatternLED
+
+Implementiere execute(command, simulation).
+
+Vorgaben:
+- Jeder Command delegiert an die entsprechende Methode der Simulation-Fassade.
+- Keine doppelte Business-Logik.
+- Keine Netzwerkkommunikation.
+- Keine Abhängigkeit von FastAPI, WebSocket oder asyncio.
+- Motor- und LED-Befehle liefern None.
+- Sensorabfragen liefern die aktuellen Sensorwerte.
+- Ungültige Commands verändern den Simulationszustand nicht.
+- Die gemeinsame Befehlsschicht muss später sowohl vom TCP Controller als auch vom Web Controller verwendbar sein.
+
+Behebe F-22:
+- LED-Indizes müssen echte Ganzzahlen sein, keine booleschen Werte.
+- Zeilenbereich 0–3, Spaltenbereich 0–2.
+- Der interne LED-Schaltzustand muss bool sein.
+- Die Umwandlung externer LED-Parameter erfolgt im Controller.
+- Ergänze Regressionstests.
+
+Teste jeden Command mit einer echten Simulation und überprüfe die Zustandsänderungen und Rückgabewerte.
+
+**M7b – TCP-Protokoll**
+
+Implementiere controller/tcp/protocol.py.
+
+Verwende den bereits dokumentierten und validierten Referenzentwurf in architecture.md §3.2.1 als Grundlage.
+
+Implementiere:
+- split_lines()
+- parse_request()
+- format_response()
+- ProtocolError
+- LineTooLongError
+
+Folgende Entscheidungen werden festgelegt:
+
+W-04:
+Unbekannte und fehlerhafte Requests führen zu ProtocolError. Der spätere TCP-Server beantwortet diese mit genau einer leeren Antwortzeile und protokolliert den Fehler. Keine Zustandsänderung.
+
+W-05 und OQ-11:
+setPatternLED akzeptiert True/False unabhängig von der Gross-/Kleinschreibung sowie Ganzzahlen. 0 bedeutet aus, jede andere Ganzzahl bedeutet vorläufig an. Die tatsächliche Farbkodierung bleibt offen.
+
+OQ-12:
+- Zusätzliche Leerzeichen werden toleriert.
+- Geschwindigkeitswerte wie 50.0 werden akzeptiert.
+- Dezimale Geschwindigkeitswerte werden konsistent zur vorhandenen Rundungslogik in model.robot behandelt.
+- Keine zweite Geschwindigkeitsbegrenzung oder abweichende Rundungslogik im Parser.
+- LED-Indizes müssen ganzzahlig sein.
+- Fehlende, zusätzliche oder ungültige Parameter ergeben ProtocolError.
+- NaN, Infinity und nicht darstellbare Zahlen werden abgelehnt.
+
+OQ-13:
+Befehlsnamen werden case-insensitiv akzeptiert.
+
+OQ-28:
+Die maximale Request-Zeilenlänge beträgt 1024 Bytes ohne Zeilenende, gemäss ADR-16. Bei Überschreitung entsteht LineTooLongError. Der spätere TCP-Server schliesst die Verbindung, verwirft den Puffer, protokolliert den Fehler und stoppt die Motoren.
+
+Die Netzwerkreaktionen auf ProtocolError und LineTooLongError werden erst in M8 umgesetzt.
+
+**Zeilentrennung**
+
+Berücksichtige:
+- CR, LF und CRLF.
+- CRLF über Paketgrenzen verteilt.
+- Mehrere Requests in einem Paket.
+- Fragmentierte Requests.
+- Leere Zeilen und reine Leerraum-Zeilen.
+- UTF-8-Mehrbytezeichen über Paketgrenzen.
+- Ungültiges UTF-8 mit Ersatzzeichen.
+- Maximale Zeilenlänge für vollständige und unvollständige Zeilen.
+- Exakte Einhaltung der Antwortreihenfolge bei gültigen Requests.
+
+**Antwortformat**
+
+- None ergibt genau eine leere CRLF-Zeile.
+- Sensorwerte ergeben durch Leerzeichen getrennte Ganzzahlen, abgeschlossen mit CRLF.
+- Keine Debug-Ausgaben oder Fehlermeldungen innerhalb der regulären Sensorantworten.
+
+**Tests**
+
+- Alle Befehle aus robi_api.md.
+- Sämtliche Fälle aus test_strategy.md §4.1.
+- Gross-/Kleinschreibung.
+- Negative und dezimale Geschwindigkeitswerte.
+- Ungültige Zahlen und Datentypen.
+- Fehlende und zusätzliche Parameter.
+- LED-Grenzfälle.
+- Unbekannte Befehle.
+- Zeilenlängen von 1023, 1024 und 1025 Bytes.
+- Eigenschaftstests mit zufälligen Paketaufteilungen gültiger Request-Ströme.
+- Byteweise Fragmentierung.
+- Vollständiger logischer Ablauf split_lines → parse_request → execute → format_response mit echter Simulation, aber ohne Netzwerk.
+
+Dokumentiere, wie die Ausnahme bei überlangen Requests gegenüber der Regel „genau eine Antwort pro Request“ behandelt wird. Berücksichtige insbesondere den Fall, dass gültige und überlange Requests im selben Datenblock eintreffen.
+
+Aktualisiere die betroffenen Requirements, ADRs, offenen Fragen und Protokolldokumente. Unterscheide zwischen festgelegtem Emulatorverhalten und noch nicht bestätigtem Verhalten des Original-Robi.
+
+Stelle vor der Implementierung die Teilprobleme, Command-Datentypen und Funktionssignaturen kurz vor.
+
+Implementiere bottom-up gemäss CLAUDE.md mit Doctests und ergänzenden Unit-Tests.
+
+Führe nach M7a und M7b alle Tests aus. Überprüfe ebenfalls die Integrität des Prompt-Tagebuchs und dokumentiere die tatsächlichen Ergebnisse, Fehler und Erkenntnisse.
+
+Beginne noch nicht mit M8. Implementiere keinen TCP-Server, verändere den bestehenden Webserver und die View nicht und erstelle noch keinen Commit.
+</pasted_content id="f97f">
+
+```
+
+### Ziel des Prompts
+
+1. M6 ist freigegeben (Commit `90eff89`). Findings F-29 (Typen
+   `move_object`/`rotate_object`), F-30 (Szenen mit Listen) und F-31 (Sensor
+   im Hindernis) für M9 dokumentieren.
+2. **M7a:** `controller/commands.py` mit unveränderlichen Commands und
+   `execute`. F-22 beheben (LED-Indizes ohne `bool`, Zustand `bool`).
+3. **M7b:** `controller/tcp/protocol.py` (`split_lines`, `parse_request`,
+   `format_response`, `ProtocolError`, `LineTooLongError`). Festgelegt:
+   W-04, W-05/OQ-11, OQ-12, OQ-13, OQ-28. Dokumentieren, wie überlange
+   Requests gegenüber „eine Antwort pro Request“ behandelt werden.
+4. Requirements, ADRs, offene Fragen und Protokolldokumente aktualisieren
+   (Emulator festgelegt vs. Original-Robi unbestätigt). Kein M8, kein Server,
+   Webserver/View unverändert, kein Commit.
+
+### Umsetzung durch die KI
+
+**Findings am Code geprüft:**
+- **F-29:** `move_object('robot', True, '0.5')` → Pose (1.0, 0.5).
+- **F-30:** ernster als erwartet. Eine mit Liste erzeugte Szene landet als
+  Liste im Snapshot; `append` von aussen ändert einen **früheren** Snapshot.
+- **F-31:** bestätigt (beabsichtigt).
+- F-29 und F-30 → M9. F-31 jetzt dokumentiert (`architecture.md` §3.1,
+  Docstring `SensorReading`).
+
+**Entwurf** vor der Implementierung vorgestellt (Command-Tabelle,
+Signaturen). **Neu gegenüber dem Referenzentwurf:**
+`LineTooLongError.complete_lines`, damit gültige Requests vor einer überlangen
+Zeile in Reihenfolge beantwortet werden können.
+
+**M7a:**
+- F-22 im Model behoben: neue Funktion `robot.check_led_position` (einzige
+  Stelle der Regel), `on` muss `bool` sein.
+- `commands.py`: 7 Command-Typen (frozen), `execute` per `match`
+  (unbekannter Typ → `TypeError`).
+- Tests: `test_commands.py` (27) mit echter Simulation.
+
+**M7b:** `protocol.py` mit:
+- strikter Dezimalzahl-Regex (lehnt `nan`, `inf`, `1e400`, `1_0`, `0x10` ab)
+- Ganzzahl-Regex für LED-Indizes und Bereichsprüfung über
+  `check_led_position`
+- LED-Zustand `true`/`false` in beliebiger Schreibweise oder Ganzzahl
+  (0 = aus)
+- case-insensitiven Befehlsnamen und exakter Parameteranzahl
+
+Tests: `test_protocol.py` (90) mit allen API-Requests, §4.1-Fällen,
+Längen 1023/1024/1025 (vollständig und Rest, Bytes statt Zeichen),
+Vorgängerzeilen bei Überlänge, 1000 zufälligen Paketaufteilungen,
+byteweiser Fragmentierung und vollständigem Ablauf mit echter Simulation.
+
+**Dokumente:**
+- `requirements.md`: COM-08, COM-14, neu COM-15/COM-16, LED-02
+- `open_questions.md`: W-04, W-05, OQ-11 teilweise, OQ-12, OQ-13, OQ-28
+- ADR-16 festgelegt (mit Überlängen-Regel), ADR-06 umgesetzt
+- `architecture.md` §3.2.1 (Verweis auf Implementierung statt Codekopie,
+  Überlängen-Regel) und §3.1 (F-31)
+- `robi_api.md` §3.4: Tabelle Emulator vs. Original-Robi
+- `problem_decomposition.md`, `implementation_plan.md` (M7a ✅, M7b ✅)
+- `review_findings.md`: F-22 behoben, F-29 bis F-31
+
+### Betroffene Dateien
+
+- Neu: `src/robiemu/controller/commands.py`,
+  `src/robiemu/controller/tcp/protocol.py`, `tests/unit/test_commands.py`,
+  `tests/unit/test_protocol.py`
+- Geändert: `src/robiemu/model/robot.py` (F-22),
+  `src/robiemu/model/sensors.py` (nur Docstring F-31),
+  `tests/unit/test_kinematics.py` (F-22-Tests)
+- Dokumente: `docs/requirements.md`, `docs/open_questions.md`,
+  `docs/architecture_decisions.md`, `docs/architecture.md`, `docs/robi_api.md`,
+  `docs/problem_decomposition.md`, `docs/implementation_plan.md`,
+  `docs/review_findings.md`, `docs/prompt_diary.md`
+- **Nicht** geändert: Webserver (`controller/web`), View, App, Konfiguration;
+  kein TCP-Server.
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- **F-22:** `98 passed`; Gegenprobe gegen `90eff89`: `6 failed, 2 passed`
+  (die zwei Bereichsprüfungen gab es schon).
+- **Nach M7a:** Command-Tests `27 passed`. Gesamt: `pytest` und `pytest .`
+  je `605 passed, 1 warning`.
+- **M7b:** Doctests `65 passed` (Controller und Architektur), Unit-Tests
+  `90 passed`.
+- **Mutationsprobe M7a/M7b:** Jede Mutation wurde vor dem Lauf nachweislich
+  eingebaut.
+
+  | Mutation | Ergebnis |
+  |----------|----------|
+  | P1 case-sensitiv | 27 failed |
+  | P2 Vorgängerzeilen verworfen | 2 failed |
+  | P3 zweite Begrenzung im Parser | 1 failed |
+  | P4 LED „0“ = an | 2 failed |
+  | P5 leere Zeilen nicht verworfen | 13 failed |
+  | P6 Restlänge nicht begrenzt | 4 failed |
+  | P7 `turn` → `drive` | 3 failed |
+  | P8 leere Antwort ohne CRLF | 5 failed |
+  | P9 Zahlen nur über `float()` | 8 failed |
+
+  Originale wiederhergestellt.
+- **Nach M7b:** `pytest` und `pytest .` je `708 passed, 1 warning`.
+  `--verify` → `OK`.
+- `commands.py` und `protocol.py` importieren weder `asyncio` noch `socket`
+  noch FastAPI.
+- **Abnahme M7a** (jeder Command ruft die richtige Simulation-Methode auf) und
+  **M7b** (alle Requests aus robi_api.md §3, Fehlerfälle, Fallliste §4.1,
+  Eigenschaftstest grün, jeder nicht-leere Request ergibt genau eine Zeile):
+  erfüllt. Ausnahme Überlänge: dokumentiert.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Keine fehlgeschlagenen Testläufe beim neuen Code.
+- Bewusste Abweichung vom validierten Referenzentwurf aus Prompt 006: Er
+  verwarf bei Überlänge auch die gültigen Zeilen davor. Das hätte die
+  Antwortreihenfolge für gültige Requests im selben Datenblock verletzt.
+  Gelöst mit `complete_lines`, getestet und als Mutation P2 abgesichert.
+
+### Korrekturen und Erkenntnisse
+
+- Eine Regel nur an einer Stelle: Die LED-Positionsprüfung liegt im Model,
+  und Parser wie Model verwenden sie. Der Parser prüft nur die Syntax.
+- Ein Python-`float()` akzeptiert mehr als das Protokoll (`1_0`, `nan`,
+  `inf`). Eine explizite Syntaxprüfung per Regex ist nötig.
+- Mutationsproben nur mit nachgewiesen eingebauter Mutation werten (Lehre
+  aus M6, hier umgesetzt).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 026 – Statusabfrage: aktueller Stand und letzte Implementierung
+
+<!-- prompt-meta: {"number": 26, "sha256": "6a79101911e9fb324c98739ab883c16e150179cd13457aed1fe85d4d67017802", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T11:52:02+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 11:52:02 +0100
+
+### Originalprompt
+
+```text
+was ist der aktuelle stand und was wurde als letztes implemtiert?
+```
+
+### Ziel des Prompts
+
+Überblick über den aktuellen Projektstand und die zuletzt umgesetzte
+Arbeit. Keine Implementierung.
+
+### Umsetzung durch die KI
+
+Nur gelesen und geprüft: `git log`, `git status`, `git diff --stat`, die
+Meilensteintabelle in `implementation_plan.md` und Tagebucheintrag 025.
+Ergebnis: M0 bis M6 sind committet (zuletzt `90eff89`, M6). M7a
+(`controller/commands.py`) und M7b (`controller/tcp/protocol.py`) aus
+Prompt 025 sind implementiert, aber noch nicht committet. Nächster Schritt
+ist M8 (TCP-Server) oder M9.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (nur dieser Eintrag)
+
+### Tests und Testergebnisse
+
+- `.venv/bin/python -m pytest -q` → `708 passed, 1 warning in 18.31s`
+- `python3 .claude/hooks/prompt_diary.py --verify` → `OK`
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Der Arbeitsstand von M7a/M7b liegt nur im Arbeitsverzeichnis und ist noch
+nicht gesichert (kein Commit, Vorgabe aus Prompt 025).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 027 – Prüfungen vor Commit M7a/M7b, Warnung untersucht, Commit und Push
+
+<!-- prompt-meta: {"number": 27, "sha256": "169e382b4d4f4ee40cffa282e966850e10df82579d97b13b6cb817ffb2fd1619", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T11:57:35+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 11:57:35 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M7a und M7b werden auf Basis der vorliegenden Ergebnisse vorläufig freigegeben.
+
+Überprüfe vor dem Commit:
+
+- Alle 708 Tests bestehen mit pytest und pytest .
+- Untersuche die gemeldete Warnung und dokumentiere deren Ursache.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle allfälligen Mutationen wurden vollständig rückgängig gemacht.
+- M7a und M7b sind im Implementierungsplan als abgeschlossen markiert.
+- F-22 ist als behoben dokumentiert.
+- F-29 bis F-31 sind für M9 dokumentiert.
+- Die Behandlung von gültigen Requests vor einer überlangen Zeile ist unabhängig von der Paketaufteilung.
+- Requirements, ADR-16, robi_api.md und die offenen Fragen sind konsistent.
+- Keine Referenzunterlagen oder temporären Dateien werden committet.
+
+Erstelle anschliessend folgenden gemeinsamen Git-Commit für M7a und M7b:
+
+feat: implement M7 shared command layer and TCP protocol
+
+Pushe auf origin/main und teile mir den Commit-Hash mit.
+
+Beginne noch nicht mit M8 oder M9. Zuerst erfolgt die unabhängige Codeprüfung von M7a und M7b.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M7a/M7b sind vorläufig freigegeben. Vor dem gemeinsamen Commit
+`feat: implement M7 shared command layer and TCP protocol` prüfen: Tests
+(`pytest`, `pytest .`), Ursache der Warnung, Integrität des Tagebuchs,
+rückgängig gemachte Mutationen, Plan- und Finding-Status, Unabhängigkeit der
+Überlängen-Behandlung von der Paketaufteilung, Konsistenz der Dokumente und
+keine Referenz- oder temporären Dateien. Danach Commit, Push auf
+`origin/main`, Hash melden. Kein M8/M9.
+
+### Umsetzung durch die KI
+
+- **Tests:** `pytest` und `pytest .` ausgeführt (Ergebnisse unten).
+- **Warnung untersucht:** `DeprecationWarning` aus `fastapi/telemetry/_api.py`
+  (fastapi 0.165.1 importiert `opentelemetry._logs`, das in
+  opentelemetry-api seit 1.46.0 als veraltet markiert ist; installiert ist
+  1.46.1, Abhängigkeit von FastAPI). Sie tritt seit M0 auf (Tagebuch
+  Prompt 007 ff.) und nur, wenn FastAPI importiert wird. Die M7-Tests allein
+  laufen ohne sie. Ursache neu dauerhaft in `test_strategy.md` §2 dokumentiert;
+  die Warnung wird bewusst nicht unterdrückt.
+- **Mutationen:** Diff von `robot.py`, `sensors.py` und `test_kinematics.py`
+  gegen `90eff89` durchgesehen, er enthält nur F-22 bzw. F-31. Keine Reste
+  von Mutationen in `src`/`tests` gefunden.
+- **Überlänge und Paketaufteilung:** Der bestehende Test prüfte nur feste
+  Datenblöcke. Neuer Eigenschaftstest
+  `test_valid_requests_before_overlong_line_independent_of_packet_split`
+  (500 Zufallsströme mit überlanger Zeile, mit oder ohne Zeilenende, zufällige
+  Schnitte, dazu ein byteweiser Fall). Die gelieferten Zeilen (Rückgaben plus
+  `complete_lines`) sind immer genau die gültigen Requests davor.
+  Mutationsprobe: `complete_lines` → `[]` (2 Stellen, per `grep` nachgewiesen)
+  → `1 failed`. Das Original wurde aus der Sicherung wiederhergestellt,
+  `cmp` ist identisch.
+- **Konsistenz:** COM-08/14/15/16, LED-02, ADR-16, `robi_api.md` §3.4 und
+  W-04/W-05/OQ-11/12/13/28 stimmen überein. Zwei veraltete Stellen korrigiert:
+  `architecture.md` §3.2.1 („Vorschlag, OQ-28“ → festgelegt) und
+  `test_strategy.md` §4.2 („⚑ OQ-28“ → geklärt, mit Überlängen-Regel). Die
+  Unabhängigkeit von der Paketaufteilung ist in `architecture.md` §3.2.1 und
+  ADR-16 ergänzt.
+- **Status:** `implementation_plan.md` M7a ✅/M7b ✅. `review_findings.md`:
+  F-22 behoben, F-29/F-30 → M9, F-31 dokumentiert.
+- **Dateien:** Nicht versioniert sind nur die vier neuen Code- und
+  Testdateien. `references/`, `build/` und `*.egg-info` sind per
+  `.gitignore` ausgeschlossen. Commit mit expliziten Pfaden.
+
+### Betroffene Dateien
+
+- `tests/unit/test_protocol.py` (neuer Eigenschaftstest)
+- `docs/architecture.md`, `docs/architecture_decisions.md`,
+  `docs/test_strategy.md`, `docs/prompt_diary.md`
+- Commit zusätzlich: alle M7a/M7b-Dateien aus Prompt 025
+
+### Tests und Testergebnisse
+
+Umgebung: Linux x86_64, `.venv` Python 3.12.16, pytest 9.2.0.
+
+- Vor den Änderungen: `pytest` → `708 passed, 1 warning in 19.03s`;
+  `pytest .` → `708 passed, 1 warning in 19.47s`; `--verify` → `OK`.
+- Neuer Test: `2 passed` (`-k overlong`). Mutation: `1 failed`.
+- Nach den Änderungen: `pytest` → `709 passed, 1 warning in 18.87s`;
+  `pytest .` → `709 passed, 1 warning in 19.18s`; `--verify` → `OK`.
+- Ohne FastAPI (M7-Tests und Doctests): `138 passed` ohne Warnung.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Der erste Lauf der Mutationsprobe mit `-p no:doctest` lieferte keine
+  Ausgabe (fehlgeschlagener Aufruf, kein Testergebnis). Er wurde nicht
+  gewertet und ohne diese Option wiederholt.
+- Die gewünschte Zahl „708 Tests“ ist durch den neuen Test auf 709 gestiegen.
+
+### Korrekturen und Erkenntnisse
+
+- Eine Aussage wie „unabhängig von der Paketaufteilung“ braucht einen
+  Eigenschaftstest. Feste Beispiel-Datenblöcke genügen dafür nicht.
+- Bekannte Warnungen gehören in die Projektdokumentation, nicht nur ins
+  Tagebuch.
 
 ### Manuelle Verifikation durch den Benutzer
 

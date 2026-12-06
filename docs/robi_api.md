@@ -105,8 +105,8 @@ Echtzeit laufen muss (siehe NFR-03).
   Requests und werden **nicht** beantwortet. Umgebender Leerraum wird
   entfernt. Bytes werden als UTF-8 dekodiert (ungültige Bytes ersetzt).
   Maximale Zeilenlänge: 1024 Bytes (COM-14).
-- Befehlsnamen sind case-sensitiv in camelCase (Gross-/Kleinschreibung
-  beim Server: OQ-13).
+- Die RobiAPI sendet Befehlsnamen in camelCase. **RobiEmu** akzeptiert sie
+  unabhängig von Gross- und Kleinschreibung (COM-15).
 - TCP ist ein Bytestrom: Ein `recv` kann mehrere oder nur Teile von Requests
   enthalten. Der Server muss deshalb zeilenweise puffern.
 
@@ -134,6 +134,22 @@ Echtzeit laufen muss (siehe NFR-03).
 | `getDistSensorValues` | – | 10 Ganzzahlen | ✔ | ✔ |
 | `setPatternLED` | `r c state` bzw. `r c color` | leer | ✔ | ✘ („keine Unterstützung“, DOC4 §3.2) |
 | unbekannter Befehl | – | **keine Reaktion** laut DOC4 | – | ? |
+
+### 3.4 Festgelegtes Emulatorverhalten vs. unbestätigtes Verhalten des Original-Robi
+
+| Thema | RobiEmu (festgelegt, Prompt 025, umgesetzt in M7b) | Original-Robi / RobiSim3D |
+|-------|----------------------------------------------------|---------------------------|
+| Unbekannter oder fehlerhafter Request | `ProtocolError` → genau **eine leere Zeile**, protokolliert, keine Zustandsänderung (COM-08) | laut DOC4 „keine Reaktion“; dann bliebe die RobiAPI hängen (W-04). **Unbestätigt.** |
+| Leere Zeile | keine Antwort (kein Request) | unbestätigt |
+| Gross-/Kleinschreibung der Befehle | egal (COM-15) | unbestätigt |
+| Geschwindigkeit `50.0`, `1e1`, ausserhalb ±100 | Dezimalzahl akzeptiert; Rundung (Python-`round`) und Begrenzung nur im Model (COM-16, MOT-06) | unbestätigt (die RobiAPI sendet `str(speed)`) |
+| `NaN`, `Infinity`, fehlende/zusätzliche Parameter | `ProtocolError` (COM-16) | unbestätigt |
+| `setPatternLED` dritter Parameter | `true`/`false` in beliebiger Schreibweise oder Ganzzahl; 0 = aus, sonst vorläufig an (LED-02) | DOC4 zeigt `true`; die RobiAPI sendet `True`/`False` bzw. eine Ganzzahl (`setPatternLEDColor`). Farbkodierung **unbekannt** (OQ-11). |
+| Zeilenlänge > 1024 Bytes | `LineTooLongError`: vorangehende gültige Requests beantworten, dann Verbindung schliessen, Motoren stoppen (COM-14) | unbestätigt |
+| CR/LF/CRLF, CRLF über Paketgrenzen | je genau eine Zeile (COM-07, ADR-16) | DOC4: „CR und/oder LF“ |
+
+Die Spalte „Original-Robi“ lässt sich nur mit RobiSim3D oder einem realen Robi
+klären (OQ-16).
 
 Encoder-Werte sind in der Hardware vorhanden (DOC4 §2.1.1). In API und
 Protokoll gibt es aber **keinen** Befehl, um sie abzufragen (OQ-10).

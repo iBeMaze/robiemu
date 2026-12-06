@@ -61,7 +61,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   antworten?
 - **Vorschlag:** Mit einer leeren Zeile antworten und den Fehler im
   Emulator protokollieren bzw. anzeigen. So bleiben Clients lauffähig.
-- Status: **geklärt (Prompt 005)**: Jeder nicht-leere Request wird beantwortet, auch unbekannte. Leere Zeilen bleiben unbeantwortet (COM-08).
+- Status: **geklärt (Prompt 005, präzisiert Prompt 025)**: Unbekannte und fehlerhafte Requests ergeben `ProtocolError`; der Server antwortet mit genau einer leeren Zeile und protokolliert den Fehler, ohne Zustandsänderung (COM-08). Leere Zeilen bleiben unbeantwortet. Verhalten des Original-Robi (keine Reaktion laut DOC4) unbestätigt.
 
 ### W-05 – `setPatternLEDColor` sendet `setPatternLED`
 
@@ -71,7 +71,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   als Ganzzahl interpretieren. Die Farbkodierung ist undokumentiert.
 - **Vorschlag:** Beide Formen akzeptieren, Gross-/Kleinschreibung bei bool
   ignorieren. Farbkodierung → OQ-11.
-- Status: offen
+- Status: **geklärt (Prompt 025)**: `True`/`False` in beliebiger Schreibweise und Ganzzahlen werden akzeptiert; 0 = aus, sonst vorläufig an (LED-02). Farbkodierung offen (OQ-11).
 
 ### W-06 – Drehrichtung von `turn(+speed)`
 
@@ -206,9 +206,13 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   zusätzliche Leerzeichen oder fehlende Parameter toleriert werden?
   *Vorschlag:* Tolerant parsen (float → int). Fehlerhafte Requests mit leerer
   Zeile beantworten und protokollieren.
+  Status: **geklärt (Prompt 025)**: Regeln in COM-16 (Leerraum toleriert,
+  Dezimalzahlen erlaubt, Rundung/Begrenzung nur im Model, LED-Indizes ganzzahlig,
+  NaN/Infinity/fehlende oder zusätzliche Parameter → `ProtocolError`).
 - **OQ-13 – Gross-/Kleinschreibung:** Befehlsnamen exakt (`drive`) oder
   case-insensitiv?
   *Vorschlag:* Case-insensitiv akzeptieren.
+  Status: **geklärt (Prompt 025)**: case-insensitiv (COM-15).
 
 ### LEDs und Encoder
 
@@ -224,6 +228,8 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   `setPatternLEDColor(r, c, color)`?
   *Vorschlag:* Ja, darstellen. Client-LED rot/blau je nach Verbindung.
   Farbkodierung offen, vorerst Ganzzahl ≠ 0 als „an“ werten.
+  Status: **teilweise geklärt (Prompt 025)**: Ganzzahl 0 = aus, ≠ 0 = vorläufig an
+  (LED-02). Farbkodierung und Darstellung in der GUI offen (M11).
 
 ### Simulationsumgebung und Benutzeroberfläche
 
@@ -300,4 +306,7 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   ungültigen Request mit einer leeren Zeile beantworten (komplexer).
   *Vorschlag:* Verbindung schliessen (einfacher; legitime Requests sind
   höchstens ca. 25 Bytes lang).
+  Status: **geklärt (Prompt 025)**: 1024 Bytes ohne Zeilenende; `LineTooLongError`;
+  vorangehende gültige Zeilen werden beantwortet, dann Puffer verwerfen, protokollieren,
+  Motoren stoppen, Verbindung schliessen (COM-14; Umsetzung M8).
 

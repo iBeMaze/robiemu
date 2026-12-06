@@ -76,6 +76,9 @@ class SensorReading:
     ``distance`` und ``hit`` sind **geometrisch** (nicht aus dem gerundeten Wert
     abgeleitet). ``ray_end`` ist der Trefferpunkt oder das Ende des Messbereichs.
     Bodensensoren haben keine Richtung; ``color`` ist die gemessene Bodenfarbe.
+    Ausnahme (SEN-11, F-31): Liegt der Ursprung eines Distanzsensors in oder auf
+    einem Hindernis, gilt ``distance == 0.0`` und ``hit == ray_end == origin``
+    (Sensorursprung, nicht der Hindernisrand).
 
     >>> SensorReading(0, SensorKind.FLOOR, 100, Vec2(0.0, 0.0), None, None, None, None, "#ffffff").color
     '#ffffff'

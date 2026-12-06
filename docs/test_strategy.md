@@ -33,6 +33,16 @@
 
 Standardlauf: `pytest` (ohne E2E). Vollständig: `pytest -m "e2e or not e2e"`.
 
+**Bekannte Warnung (seit M0, untersucht in Prompt 027):** Jeder Lauf, der
+FastAPI importiert (Web-Tests), meldet genau eine `DeprecationWarning`:
+„The opentelemetry._logs module is deprecated since version 1.46.0“. Die
+Ursache liegt in einer Fremdbibliothek, nicht in RobiEmu: `fastapi 0.165.1`
+importiert in `fastapi/telemetry/_api.py` das Modul `opentelemetry._logs`.
+`opentelemetry-api` (1.46.1) ist eine Abhängigkeit von FastAPI und hat dieses
+Modul ab 1.46.0 als veraltet markiert. RobiEmu verwendet OpenTelemetry nicht.
+Model, Befehlsschicht und Protokoll laufen ohne die Warnung. Sie wird bewusst
+nicht unterdrückt, damit eine Behebung in FastAPI sichtbar wird.
+
 ## 3. Model
 
 | Teil | Was wird geprüft | Beispiele |
@@ -88,7 +98,9 @@ Programme plausible Bewegungen ergeben (MOT-11).
 - **Regression „Antwortverschiebung“:** Original-`RobiAPI` nach fragmentiertem
   CRLF: `getDistSensorValues` liefert die aktuellen, nicht die vorherigen Werte.
 - **Zu lange Zeile (COM-14):** > 1024 Bytes ohne Zeilenende → Verbindung wird
-  geschlossen, der Server nimmt danach neue Verbindungen an ⚑ OQ-28.
+  geschlossen, der Server nimmt danach neue Verbindungen an (OQ-28 geklärt,
+  Prompt 025). Gültige Requests davor im selben Datenblock werden noch
+  beantwortet, die überlange Zeile nicht; Motoren gestoppt.
 - Zweite Verbindung → abgewiesen ⚑ OQ-14. Die erste funktioniert weiter.
 - Abrupter Verbindungsabbruch → der Server bleibt bereit für eine neue
   Verbindung.

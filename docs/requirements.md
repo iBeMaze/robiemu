@@ -15,6 +15,8 @@
 > Prompt 019: M5 (Sensoren) mit vorläufigen Kennlinienwerten (PAR-01…05),
 > neu SEN-11, SEN-12.
 > Prompt 020: ENV-12 (Randwände nach manueller Überlappung, für M11, aus F-25).
+> Prompt 025: Protokollentscheide W-04, W-05, OQ-11…13, OQ-28 (COM-08, COM-14,
+> COM-15, COM-16, LED-02); M7a/M7b umgesetzt.
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -115,7 +117,7 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
 | LED-01 | E | Pattern-LED-Matrix mit 4 Zeilen × 3 Spalten, einzeln schaltbar über `setPatternLED r c state`. | DOC4 §2.1.3, §3.2 | |
-| LED-02 | A | `setPatternLED` akzeptiert als dritten Parameter `True`/`False`/`true`/`false` und Ganzzahlen (`setPatternLEDColor`). | API, DOC4 Anhang A | W-05, OQ-11 |
+| LED-02 | E | `setPatternLED` akzeptiert als dritten Parameter `True`/`False` in **beliebiger Gross-/Kleinschreibung** sowie **Ganzzahlen** (`setPatternLEDColor`): 0 = aus, jede andere Ganzzahl = **vorläufig an**. Die tatsächliche Farbkodierung bleibt offen. Intern ist der Zustand `bool` (F-22). | API, DOC4 Anhang A, Entscheid Prompt 025 (W-05, OQ-11) | OQ-11 |
 | LED-03 | O | Status-LEDs Battery, Wifi und Client darstellen (Client: rot = keine Verbindung, blau = verbunden). | DOC4 §2.1.3, §4.5 | OQ-11 |
 | LED-04 | A | Der LED-Zustand wird in der GUI sichtbar gemacht (sonst ist der Befehl nicht überprüfbar). | GEN-03 | OQ-11 |
 
@@ -138,13 +140,15 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 | COM-05 | E | Unterstützte Befehle: `drive`, `turn`, `setLeftDriveSpeed`, `setRightDriveSpeed`, `stop`, `getDistSensorValues`, `setPatternLED`. | API, DOC4 §3.2 | |
 | COM-06 | A | `getDistSensorValues` antwortet mit genau so vielen Ganzzahlen, wie die Client-API speichern kann (Robi V4.1: 10), getrennt durch Leerzeichen. | API (`[0] * 10`, `int()`), Prompt 005 | – |
 | COM-07 | E | Der Server puffert den Bytestrom zeilenweise: mehrere Requests pro Paket und auf mehrere Pakete verteilte Requests werden korrekt verarbeitet. CR, LF und CRLF beenden je **genau eine** Zeile, auch wenn CR und LF in verschiedenen TCP-Paketen ankommen. | TCP-Eigenschaft, COM-02, Entscheid Prompt 005 (F-05) | |
-| COM-08 | E | Jeder **nicht-leere** Request wird mit genau einer Zeile beantwortet, auch ein unbekannter oder fehlerhafter (sonst blockiert der Client für immer). **Leere Zeilen** sind keine Requests und werden **nicht** beantwortet (sonst Antwortverschiebung, siehe F-05). | VB `receive`, Entscheid Prompt 005 (F-05) | OQ-12 |
+| COM-08 | E | Jeder **nicht-leere** Request wird mit genau einer Zeile beantwortet. **Unbekannte und fehlerhafte** Requests ergeben `ProtocolError` und werden mit **genau einer leeren Zeile** beantwortet; der Fehler wird protokolliert, der Zustand bleibt unverändert (W-04, Prompt 025). **Leere Zeilen** sind keine Requests und werden **nicht** beantwortet. Einzige Ausnahme von „eine Antwort pro Request“: überlange Zeilen (COM-14). | VB `receive`, Entscheide Prompt 005/025 | OQ-12 |
 | COM-09 | E | Höchstens eine Steuerverbindung gleichzeitig. | DOC4 §4.5, DOC1 | OQ-14 |
 | COM-10 | E | Inaktive Verbindungen werden nach ca. 1 Minute getrennt. | DOC4 §4.5, DOC1 | OQ-15 |
 | COM-11 | A | Nach dem Trennen (regulär oder durch Abbruch) ist RobiEmu ohne Neustart wieder für eine neue Verbindung bereit. | DOC4 §4.5, Testzyklus | |
 | COM-12 | A | Der Port ist konfigurierbar und wird angezeigt. | DOC1, AUF Screenshot | OQ-08 |
 | COM-13 | O | Protokollierung der Requests und Responses (Log-Ansicht bzw. Konsole) zur Fehlersuche. | API `protokollierung` (Analogie) | |
-| COM-14 | A | Die Länge einer Request-Zeile bzw. des unvollständigen Pufferrests ist begrenzt (Default 1024 Bytes, konfigurierbar). Längster gültiger Request: ca. 25 Bytes. Bei Überschreitung wird die Verbindung geschlossen und der Fehler gemeldet. | Prompt 006 (Puffergrösse begrenzen), ADR-16 | OQ-28 (Verhalten) |
+| COM-14 | E | Maximale Länge einer Request-Zeile bzw. des unvollständigen Rests: **1024 Bytes ohne Zeilenende** (konfigurierbar). Bei Überschreitung: `LineTooLongError`. Gültige Zeilen **davor** im selben Datenblock werden noch beantwortet. Die überlange Zeile erhält **keine** Antwort; der Server verwirft den Puffer, protokolliert den Fehler, stoppt die Motoren und schliesst die Verbindung (Umsetzung M8). | Entscheid Prompt 025 (OQ-28), ADR-16 | – |
+| COM-15 | E | Befehlsnamen werden **unabhängig von Gross- und Kleinschreibung** akzeptiert (z. B. `DRIVE 10`). | Entscheid Prompt 025 (OQ-13) | – |
+| COM-16 | E | Parameterregeln: zusätzlicher Leerraum wird toleriert. Geschwindigkeiten sind Dezimalzahlen (`50`, `-10`, `50.0`, `1e1`); Begrenzung auf [-100, 100] und Rundung erfolgen **nur** im Model (MOT-06, Python-`round`). LED-Indizes sind Ganzzahlen (Zeile 0–3, Spalte 0–2). Fehlende, zusätzliche oder ungültige Parameter sowie `NaN`, `Infinity` und nicht darstellbare Zahlen ergeben `ProtocolError`. | Entscheid Prompt 025 (OQ-12) | COM-08 |
 
 ### 3.7 Kompatibilität mit bestehenden Steuerprogrammen (KOMP)
 

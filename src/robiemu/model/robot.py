@@ -299,8 +299,34 @@ def stop(state: RobotState) -> RobotState:
     return replace(state, left_command=0, right_command=0)
 
 
+def check_led_position(row: int, col: int) -> None:
+    """Prüft eine LED-Position: echte Ganzzahlen (kein ``bool``), Zeile 0–3, Spalte 0–2 (F-22).
+
+    >>> check_led_position(3, 2)
+    >>> check_led_position(True, 0)
+    Traceback (most recent call last):
+    ...
+    ValueError: LED-Index muss eine Ganzzahl sein: True
+    >>> check_led_position(1.0, 0)
+    Traceback (most recent call last):
+    ...
+    ValueError: LED-Index muss eine Ganzzahl sein: 1.0
+    >>> check_led_position(4, 0)
+    Traceback (most recent call last):
+    ...
+    ValueError: LED-Position ausserhalb von 4x3: (4, 0)
+    """
+    for index in (row, col):
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ValueError(f"LED-Index muss eine Ganzzahl sein: {index!r}")
+    if not (0 <= row < LED_ROWS and 0 <= col < LED_COLS):
+        raise ValueError(f"LED-Position ausserhalb von {LED_ROWS}x{LED_COLS}: ({row}, {col})")
+
+
 def set_pattern_led(state: RobotState, row: int, col: int, on: bool) -> RobotState:
-    """Schaltet eine Pattern-LED (Zeile 0–3, Spalte 0–2).
+    """Schaltet eine Pattern-LED (Zeile 0–3, Spalte 0–2); ``on`` muss ``bool`` sein (F-22).
+
+    Die Umwandlung externer Parameter (z. B. ``"True"`` oder ``1``) erfolgt im Controller.
 
     >>> set_pattern_led(RobotState(Pose(0, 0, 0)), 1, 2, True).pattern_leds[1]
     (False, False, True)
@@ -308,9 +334,14 @@ def set_pattern_led(state: RobotState, row: int, col: int, on: bool) -> RobotSta
     Traceback (most recent call last):
     ...
     ValueError: LED-Position ausserhalb von 4x3: (4, 0)
+    >>> set_pattern_led(RobotState(Pose(0, 0, 0)), 0, 0, "nein")
+    Traceback (most recent call last):
+    ...
+    ValueError: LED-Zustand muss bool sein: 'nein'
     """
-    if not (0 <= row < LED_ROWS and 0 <= col < LED_COLS):
-        raise ValueError(f"LED-Position ausserhalb von {LED_ROWS}x{LED_COLS}: ({row}, {col})")
+    check_led_position(row, col)
+    if not isinstance(on, bool):
+        raise ValueError(f"LED-Zustand muss bool sein: {on!r}")
     leds = tuple(
         tuple(on if (r, c) == (row, col) else value for c, value in enumerate(line))
         for r, line in enumerate(state.pattern_leds)

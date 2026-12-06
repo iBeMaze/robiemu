@@ -116,11 +116,11 @@ RobiEmu
 │       └── Status: set_paused, set_client_connected (Trennen → Motoren stoppen)
 │
 ├── 2 Controller (robiemu.controller)
-│   ├── 2.1 Befehlsschicht (commands) – gemeinsam für TCP und Web (DRY)
-│   │   ├── Command-Datentypen: Drive, Turn, SetLeft, SetRight, Stop, GetSensors, SetLed, …
+│   ├── 2.1 Befehlsschicht (commands) ✅ M7a – gemeinsam für TCP und Web (DRY)
+│   │   ├── Command-Datentypen (frozen): Drive, Turn, SetLeftDriveSpeed, SetRightDriveSpeed, Stop, GetSensorValues, SetPatternLED
 │   │   └── ƒ execute(command, simulation) → Ergebnis (None | list[int])
 │   │
-│   ├── 2.2 TCP Controller (controller.tcp)                      → COM-01..13, KOMP-*
+│   ├── 2.2 TCP Controller (controller.tcp) – 2.2.1–2.2.3 ✅ M7b                      → COM-01..13, KOMP-*
 │   │   ├── 2.2.1 Zeilentrenner: ƒ split_lines(rest, data, max_line_bytes) → (lines, rest)
 │   │   │         CR|LF trennen, leere Zeilen verwerfen, Länge begrenzen  → COM-07, COM-08, COM-14 (ADR-16)
 │   │   ├── 2.2.2 Protokoll-Parser: ƒ parse_request(line) → Command | ProtocolError  (line: nicht-leer, ohne Zeilenende)

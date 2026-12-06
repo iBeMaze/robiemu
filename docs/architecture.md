@@ -167,6 +167,11 @@ sensors, outline, wheels, collision_center, collision_radius, overlapping)`,
 `SensorReading(index, kind, value, origin, direction, distance, hit, ray_end,
 color)`. Trefferpunkte sind geometrisch (nicht aus gerundeten Werten), und
 Sensoren werden pro Snapshot genau einmal berechnet (`sensors.sense`).
+**Ausnahme für die Visualisierung (F-31):** Liegt der Ursprung eines
+Distanzsensors in oder auf einem Hindernis, gilt `value = 0`,
+`distance = 0.0` und `hit == ray_end == origin` (Sensorursprung, **nicht** der
+Hindernisrand). Die View zeichnet dann keinen Strahl, sondern markiert den
+Sensor als „im Hindernis“.
 
 Einheiten und Koordinatensystem (**ADR-15, festgelegt in Prompt 005**):
 **SI-Einheiten** (m, s, rad). Mathematisches System: x nach rechts, **y nach oben**,
@@ -228,96 +233,38 @@ sequenceDiagram
    bleiben damit korrekt.
 4. Länge begrenzt (COM-14): Jede Zeile **und** der unvollständige Rest
    ≤ `max_line_bytes` (Default 1024). Sonst `LineTooLongError` → Verbindung
-   schliessen (Vorschlag, OQ-28).
+   schliessen (festgelegt, OQ-28, Prompt 025).
 5. Invariante der Sitzung: **pro zurückgegebener Zeile genau eine Antwort.**
 
-**Referenzentwurf** (validiert als Prototyp mit Python 3.12 und 3.15: 15
-Doctests sowie ein Eigenschaftstest mit 2000 zufälligen Strömen in beliebiger
-Paketaufteilung; wird in M7b nach `controller/tcp/protocol.py` übernommen):
+**Umsetzung (M7b):** `controller/tcp/protocol.py` (`split_lines`,
+`parse_request`, `format_response`, `ProtocolError`, `LineTooLongError`).
+Grundlage war der in Prompt 006 validierte Referenzentwurf. Einzige
+Abweichung: `LineTooLongError.complete_lines` enthält die gültigen Zeilen
+vor einer überlangen Zeile.
 
-```python
-import re
+Überlange Requests sind die einzige Ausnahme von „genau eine Antwort pro
+Request“ (COM-14, OQ-28, ADR-16):
 
-MAX_LINE_BYTES = 1024
-_TERMINATOR = re.compile(rb"[\r\n]")
+1. `split_lines` wirft `LineTooLongError`. Sie enthält in `complete_lines` die
+   gültigen, vollständigen Zeilen **vor** der überlangen Zeile, in
+   Reihenfolge.
+2. Der Server (M8) beantwortet diese Zeilen noch normal, je genau eine Antwort
+   in Request-Reihenfolge.
+3. Die überlange Zeile selbst erhält **keine** Antwort. Alles danach im selben
+   Datenblock und im Puffer wird verworfen.
+4. Der Server protokolliert den Fehler, stoppt die Motoren und schliesst die
+   Verbindung.
 
+Das gilt **unabhängig von der Paketaufteilung**: Ob die gültigen Zeilen
+in früheren Aufrufen von `split_lines` oder in `complete_lines` geliefert
+werden, die Folge der beantworteten Requests ist dieselbe (Eigenschaftstest
+`test_valid_requests_before_overlong_line_independent_of_packet_split`,
+Prompt 027).
 
-class LineTooLongError(ValueError):
-    """Eine Zeile bzw. der unvollstaendige Rest ueberschreitet ``max_line_bytes``."""
-
-
-def split_lines(
-    rest: bytes, data: bytes, max_line_bytes: int = MAX_LINE_BYTES
-) -> tuple[list[str], bytes]:
-    """Zerlegt empfangene Bytes in vollstaendige, nicht-leere Request-Zeilen.
-
-    ``rest`` ist der unvollstaendige Rest des vorherigen Aufrufs, ``data`` die
-    neu empfangenen Bytes. CR und LF beenden je eine Zeile; leere bzw. nur
-    aus Leerraum bestehende Zeilen werden verworfen. Dadurch ergibt CRLF genau
-    eine Zeile – auch wenn CR und LF in verschiedenen Paketen ankommen.
-
-    CR, LF und CRLF als Zeilenende:
-
-    >>> split_lines(b"", b"stop\\rstop\\nstop\\r\\n")
-    (['stop', 'stop', 'stop'], b'')
-
-    CRLF ueber zwei TCP-Pakete verteilt (keine Zusatzzeile):
-
-    >>> lines, rest = split_lines(b"", b"drive 10\\r")
-    >>> lines, rest
-    (['drive 10'], b'')
-    >>> split_lines(rest, b"\\n")
-    ([], b'')
-
-    Mehrere Requests in einem Paket:
-
-    >>> split_lines(b"", b"drive 10\\r\\ngetDistSensorValues\\r\\n")
-    (['drive 10', 'getDistSensorValues'], b'')
-
-    Ein Request ueber mehrere Pakete verteilt (unvollstaendiger Rest):
-
-    >>> lines, rest = split_lines(b"", b"getDist")
-    >>> lines, rest
-    ([], b'getDist')
-    >>> split_lines(rest, b"SensorValues\\r\\n")
-    (['getDistSensorValues'], b'')
-
-    Leere Zeilen und Zeilen nur mit Leerraum sind keine Requests:
-
-    >>> split_lines(b"", b"\\r\\n\\n  \\t \\r\\n")
-    ([], b'')
-
-    Umgebender Leerraum wird entfernt:
-
-    >>> split_lines(b"", b"  drive  5 \\r\\n")
-    (['drive  5'], b'')
-
-    Mehrbyte-UTF-8 ueber Paketgrenzen; ungueltige Bytes werden ersetzt:
-
-    >>> lines, rest = split_lines(b"", "x\\u00e4".encode()[:2])
-    >>> split_lines(rest, "x\\u00e4\\n".encode()[2:])
-    (['x\\xe4'], b'')
-    >>> split_lines(b"", b"\\xff\\n")
-    (['\\ufffd'], b'')
-
-    Begrenzung der Puffergroesse (Rest und vollstaendige Zeilen):
-
-    >>> split_lines(b"", b"x" * 4, max_line_bytes=4)
-    ([], b'xxxx')
-    >>> for data in (b"x" * 5, b"x" * 5 + b"\\n"):
-    ...     try:
-    ...         split_lines(b"", data, max_line_bytes=4)
-    ...     except LineTooLongError as exc:
-    ...         print(exc)
-    Zeile laenger als 4 Bytes
-    Zeile laenger als 4 Bytes
-    """
-    *complete, new_rest = _TERMINATOR.split(rest + data)
-    if any(len(part) > max_line_bytes for part in (*complete, new_rest)):
-        raise LineTooLongError(f"Zeile laenger als {max_line_bytes} Bytes")
-    lines = (part.decode("utf-8", errors="replace").strip() for part in complete)
-    return [line for line in lines if line], new_rest
-```
+Die `RobiAPI` sendet streng abwechselnd, also immer nur einen Request vor der
+Antwort. Der Fall „gültige und überlange Requests im selben Block“ entsteht
+deshalb nur bei Raw-Clients. Ein Client, der auf eine Antwort wartet, erhält
+nach dem Schliessen `""` (`Verbindung.receive`, 1 s) und hängt nicht.
 
 **Abgedeckte Fälle** (Doctests oben; Prüfliste in test_strategy §4.1):
 
