@@ -5075,3 +5075,931 @@ Tatsächliche Prüfergebnisse:
 ### Manuelle Verifikation durch den Benutzer
 
 _ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 031 – Review F-32…F-34 geprüft, F-34/F-29 behoben, M9 Web-Controller und SVG-Darstellung
+
+<!-- prompt-meta: {"number": 31, "sha256": "929285b4e85d2c27bb6d2fb0b00d18fec50e66bbe2086b0e123008e5cb15f351", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T20:21:08+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 20:21:08 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M8 und M8.1 wurden unabhängig anhand des GitHub-Commits ee9a484957884132228229f61fa3b6377950bfe1 überprüft und werden freigegeben.
+
+Dokumentiere folgende zusätzliche Review-Findings und überprüfe sie kritisch am Code:
+
+- F-32: Runtime.start() startet die Simulationsschleife vor dem TCP-Server. Schlägt das Binden des TCP-Ports fehl, wird die Simulationsschleife nicht innerhalb der Methode beendet. Auch Fehler beim Herunterfahren können die Ressourcenfreigabe verhindern. Bearbeitung in M10.
+- F-33: FixedStepAccumulator.advance() verwirft beim Überschreiten von max_steps auch den verbleibenden Bruchteil eines Zeitschritts, ohne diesen in dropped zu erfassen. Diesen Rest künftig behalten. Bearbeitung in M10.
+- F-34: Der feste BOX_MARGIN garantiert bei sehr kleinen Kreisen nicht dieselben Ergebnisse wie das ursprüngliche Raycasting mit Diskriminanten-Toleranz. Gegenbeispiel: Radius 1e-5 m, Kreismittelpunkt (0.5, 0), Strahlursprung (0, 2e-5), Richtung (1, 0), Messbereich 1 m. Prüfe den Fall unabhängig nach und korrigiere die Vorfilter so, dass keine vom bestehenden Raycasting akzeptierten Treffer verloren gehen. Berücksichtige auch die von der Kantenlänge abhängigen Toleranzen bei Polygonen. Ergänze Regressionstests in M9. Keine allgemeine Performance-Optimierung.
+
+F-20 und F-30 werden als behoben akzeptiert.
+
+Beginne anschliessend mit M9 gemäss implementation_plan.md, problem_decomposition.md, architecture.md und test_strategy.md.
+
+**Ziel**
+
+Beim Start von RobiEmu soll im Browser erstmals die grafische Darstellung der Beispielszene mit Roboter, Hindernissen, Bodenmarkierungen und Sensorstrahlen erscheinen.
+
+**1. Architektur**
+
+- FastAPI und WebSocket weiterhin verwenden.
+- SVG, Vanilla JavaScript, HTML und CSS.
+- Kein zusätzliches Frontend-Framework.
+- Die View enthält keine Physik, Kinematik, Kollisionsberechnung oder Sensormodelle.
+- Der Server bleibt die einzige Quelle des Simulationszustands.
+- Die Simulation-Fassade wird von beiden Controllern verwendet.
+- Keine zweite Simulation für einzelne Browser-Clients.
+- Keine zweite Runtime.
+- Die kontinuierliche Simulationsschleife, TCP-Integration in den Lifespan und der periodische Broadcast folgen in M10.
+
+Erweitere die Composition Root so, dass der Web Controller eine gemeinsame Simulation erhält. Beachte die spätere Wiederverwendung dieser Instanz durch Runtime und TCP-Server in M10.
+
+**2. WebSocket-Vertrag**
+
+Erweitere controller/web/messages.py um reine Funktionen für:
+
+- Snapshot → JSON-kompatibles Dictionary.
+- Validierung und Parsing von Client-Nachrichten.
+- Umwandlung von Motor- und LED-Befehlen in die bestehenden Command-Datentypen.
+- Validierung von Szenen-Aktionen.
+- Fehlernachrichten.
+
+Orientiere dich an architecture.md §3.3 und den tatsächlich implementierten Snapshot-Datenstrukturen.
+
+Der vollständige Snapshot enthält mindestens:
+
+- Simulationszeit.
+- Roboterpose.
+- Motor-Sollwerte.
+- Encoder.
+- Pattern-LEDs.
+- Sensorindizes, Typen und Werte.
+- Sensorpositionen, geometrische Trefferpunkte und Strahlendpunkte.
+- Roboterkontur und Räder in Weltkoordinaten.
+- Kollisionsmittelpunkt, Kollisionsradius und Überlappungsstatus.
+- Spielfeldabmessungen, Randwandstatus und Bodenfarbe.
+- Hindernisse und Bodenmarkierungen.
+- TCP-Verbindungsstatus.
+- Pause-Status.
+
+TCP-Port und Peer-Adresse sind Controller-/Runtime-Metadaten, nicht Teil des Models. Zeige in M9 keinen TCP-Server als aktiv an, solange er noch nicht gestartet ist.
+
+Aktualisiere den dokumentierten WebSocket-Vertrag auf das tatsächlich verwendete Format.
+
+**3. Web Controller**
+
+Unterstütze serverseitig die vorgesehenen Aktionen:
+
+- command
+- move_object
+- rotate_object
+- remove_object
+- set_paused
+- reset
+- load_scene
+
+Verwende für die Motor- und LED-Befehle controller.commands.execute().
+
+Für load_scene genügt in M9 eine sichere Auswahl aus bekannten Szenen. Keine frei übergebenen Dateisystempfade aus Client-Nachrichten. Die vollständige Szenenauswahl folgt später.
+
+Erhalte den bestehenden hello-, ping- und pong-Vertrag.
+
+Sende nach dem Verbindungsaufbau einen vollständigen Snapshot und nach zustandsverändernden Aktionen einen aktualisierten Snapshot. Mehrere Browser müssen dieselbe Simulation sehen.
+
+Berücksichtige dabei bereits die Architektur aus ADR-07: Ein langsamer Client darf andere Clients nicht blockieren. Bereite eine wiederverwendbare Zustellung für den späteren periodischen Broadcast in M10 vor, ohne diesen bereits zu starten.
+
+Ungültige Nachrichten führen zu einer verständlichen error-Nachricht. Die WebSocket-Verbindung bleibt bestehen, und der Simulationszustand bleibt unverändert.
+
+**4. F-29 – Eingabevalidierung**
+
+Behebe F-29.
+
+Prüfe insbesondere:
+
+- Numerische Parameter müssen echte, endliche Zahlen sein.
+- Keine booleschen Werte als Koordinaten, Winkel oder Geschwindigkeiten.
+- Keine numerischen Zeichenketten als Ersatz für JSON-Zahlen.
+- NaN und Infinity ablehnen.
+- Unbekannte Nachrichtentypen und Befehle ablehnen.
+- Fehlende und zusätzliche Parameter entsprechend dem dokumentierten Vertrag behandeln.
+- Ungültige Objekt-IDs ablehnen.
+- Ungültige LED-Indizes und Schaltzustände ablehnen.
+
+Verwende die vorhandene fachliche Validierung im Model. Keine doppelte Geschwindigkeitsbegrenzung oder LED-Bereichslogik.
+
+**5. OQ-25 – Manuelle Steuerung**
+
+Folgende Entscheidung wird festgelegt:
+
+Solange ein TCP-Client verbunden ist, sind manuelle Fahrbefehle aus dem Web Controller gesperrt.
+
+Das betrifft drive, turn, setLeftDriveSpeed und setRightDriveSpeed.
+
+Stop bleibt jederzeit erlaubt. Szenenbearbeitung, manuelle Roboterpositionierung, Pause und Reset bleiben ebenfalls möglich.
+
+Die Sperre muss serverseitig erfolgen und ohne await zwischen Statusprüfung und Befehlsausführung umgesetzt werden (R1).
+
+Ein Stop setzt die aktuellen Motorbefehle zurück, verhindert aber keine späteren TCP-Befehle. Keine zusätzliche dauerhafte Not-Stopp-Verriegelung implementieren.
+
+Dokumentiere die Entscheidung und ergänze Tests mit einer Simulation, deren TCP-Verbindungsstatus aktiv gesetzt wurde.
+
+**6. SVG-Visualisierung**
+
+Erstelle eine übersichtliche technische Benutzeroberfläche mit:
+
+- Kopfzeile mit Anwendungsname und Verbindungsstatus.
+- Zentralem, möglichst grossem SVG-Spielfeld.
+- Platz für spätere Steuerungs- und Sensor-Panels.
+- Darstellung von Kreisen und Polygonen.
+- Grünen Bodenmarkierungen und violetten Hindernissen entsprechend den Szenenfarben.
+- Korrekter Stapelreihenfolge der Bodenmarkierungen.
+- Darstellung der Randwände entsprechend ihrer Aktivierung.
+- Roboterkontur.
+- Beiden Rädern.
+- Eindeutig erkennbarer Fahrtrichtung.
+- Zwei Bodensensoren.
+- Acht Distanzsensoren.
+- Sensorstrahlen bis zum geometrischen Trefferpunkt oder Ende des Messbereichs.
+
+Verwende die vom Server gelieferten Weltkoordinaten.
+
+SI-Einheiten und mathematisches Koordinatensystem bleiben unverändert. Die Umrechnung von y nach oben zu SVG-y nach unten erfolgt ausschliesslich in der View.
+
+Achte darauf, dass Texte und Beschriftungen nicht gespiegelt werden.
+
+Keine geometrischen Trefferpunkte aus gerundeten Sensorwerten rekonstruieren.
+
+Bei Sensoren innerhalb eines Hindernisses gilt SEN-11: Trefferpunkt gleich Sensorursprung.
+
+Das Layout soll funktional, übersichtlich und responsive sein. Verzichte auf dekorative Animationen und unnötige Abhängigkeiten.
+
+Die vollständigen Sensor-Panels, LED-Panels, Fahrsteuerung, Drag-and-drop-Funktionen und weitere Benutzerinteraktionen folgen in M11.
+
+**7. Tests**
+
+Ergänze Doctests für die reine Nachrichtenlogik und Integrationstests für den Web Controller.
+
+Insbesondere:
+
+- GET / und sämtliche benötigten statischen Dateien.
+- WebSocket-Verbindungsaufbau.
+- hello-, ping- und pong-Nachrichten.
+- Vollständiger initialer Snapshot.
+- Vertragstest für sämtliche Snapshot-Felder.
+- Korrekte Serialisierung von Sensorwerten und Trefferpunkten.
+- SVG-Daten in Weltkoordinaten.
+- Sämtliche vorgesehenen Web-Aktionen.
+- Korrekte Zustandsänderungen über die gemeinsame Befehlsschicht.
+- Manuelle Fahrbefehle bei verbundenem TCP-Client werden abgelehnt.
+- Stop bleibt bei verbundenem TCP-Client erlaubt.
+- Mehrere Browser sehen denselben Simulationszustand.
+- Ein langsamer Browser blockiert andere Clients nicht.
+- Fehlerhafte JSON-Nachrichten.
+- Ungültige Datentypen und nicht endliche Zahlen.
+- Ungültige Objekt-IDs.
+- Verbindungsabbruch und erneutes Verbinden.
+- Keine teilweise Zustandsänderung bei ungültigen Aktionen.
+- Regressionstests für F-29 und F-34.
+
+Prüfe die bestehende M8-Kompatibilität erneut. Alle bisherigen TCP-Tests und Original-RobiAPI-Tests müssen weiterhin bestehen.
+
+**8. Tatsächlicher Browser-Funktionstest**
+
+Starte die neue Webapp und überprüfe die grafische Darstellung in einem echten Browser, sofern dieser verfügbar ist.
+
+Beende einen allfällig noch laufenden alten RobiEmu-Webserver kontrolliert und starte die neue Version. Stelle sicher, dass der Browser tatsächlich den aktuellen Stand zeigt.
+
+Überprüfe und dokumentiere:
+
+- Spielfeld sichtbar.
+- Roboter mit Rädern sichtbar.
+- Fahrtrichtung erkennbar.
+- Grüne Markierungen und violette Hindernisse sichtbar.
+- Sensorpositionen und Sensorstrahlen plausibel.
+- Keine Fehler in der Browser-Konsole.
+- Layout bei unterschiedlichen Fenstergrössen.
+
+Falls ein tatsächlicher Browser-Test nicht möglich ist, dokumentiere dies ausdrücklich. Ein HTTP-200-Test ersetzt keinen grafischen Funktionstest.
+
+**9. Vorgehen und Abschluss**
+
+Stelle zuerst die Problemzerlegung, Datenstrukturen, WebSocket-Nachrichten und Frontend-Modulstruktur vor.
+
+Implementiere bottom-up gemäss CLAUDE.md.
+
+Aktualisiere Requirements, ADRs, offene Fragen, Architektur und Implementierungsplan entsprechend der tatsächlichen Umsetzung.
+
+Führe pytest, pytest . und die Integritätsprüfung des Prompt-Tagebuchs aus.
+
+Dokumentiere sämtliche tatsächlichen Testergebnisse, Fehler, Mutationen und Erkenntnisse.
+
+Beginne noch nicht mit M10 oder M11. Implementiere noch keinen periodischen Broadcast und keine gemeinsame Echtzeit-Runtime im Webserver.
+
+Erstelle noch keinen Commit.
+
+Lasse nach erfolgreicher Implementierung den aktuellen Webserver unter http://127.0.0.1:8000/ laufen, damit ich die neue grafische Darstellung selbst überprüfen kann.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M8/M8.1 freigegeben (Commit `ee9a484`), F-20 und F-30 als behoben akzeptiert.
+1. Neue Review-Findings F-32, F-33, F-34 dokumentieren und am Code kritisch
+   prüfen. F-34 jetzt korrigieren (keine verlorenen Treffer, auch Toleranzen
+   bei Polygonen) mit Regressionstests; F-32/F-33 in M10.
+2. M9 umsetzen: Snapshot im Browser erstmals grafisch (Spielfeld, Robi,
+   Hindernisse, Markierungen, Sensorstrahlen). Gemeinsame Simulation aus der
+   Composition Root, WebSocket-Vertrag in `messages.py`, alle Aktionen,
+   F-29, OQ-25 (Fahrbefehle bei TCP gesperrt), Zustellung nach ADR-07 ohne
+   periodischen Broadcast, SVG-View ohne Physik.
+3. Tests (Doctests, Integration, F-29/F-34), echter Browsertest,
+   Dokumentation, pytest/pytest ./--verify. Kein M10/M11, kein Commit.
+   Server auf http://127.0.0.1:8000/ laufen lassen.
+
+### Umsetzung durch die KI
+
+**Review-Prüfung (vor der Dokumentation nachgestellt):**
+- F-32: Port belegt → `Runtime.start()` wirft `OSError 98`, die Sim-Loop
+  läuft weiter (4 Schritte in 50 ms). Zutreffend, M10.
+- F-33: `advance(0.1234)` → 10 Schritte, `dropped 0.02`, Rest 0,0034 s
+  ungezählt verloren. Zutreffend, M10.
+- F-34: Gegenbeispiel bestätigt (ohne Vorfilter 0.5, mit `None`). Zusätzlich
+  reproduziert: Polygon mit 4000 m Kante verliert einen Treffer hinter der
+  Ecke. Korrektur: `geometry.hit_tolerance`/`hit_box` pro Form
+  (Kreis √(r²+EPS) − r, Polygon EPS · (längste Kante + 2)), `BOX_MARGIN`
+  bleibt als Rundungsrand.
+
+**Problemzerlegung** vorgestellt (Model → `messages` → `actions` → `hub` →
+`app`/Composition Root → View → Tests), dann bottom-up umgesetzt:
+- Model: `geometry.finite_number` (F-29), verwendet in `move_object`,
+  `rotate_object` und `robot._require_finite` (dort zusätzlich: 10**400 gab
+  vorher `OverflowError` statt `ValueError`).
+- `web/messages.py`: Snapshot → JSON (Szene im Szenendateiformat, Wände als
+  Polygone, `connection.tcp = null` in M9), `decode` ohne NaN/Infinity,
+  typisierte Client-Nachrichten, nur Strukturprüfung (Werte prüft das Model).
+- `web/actions.py`: `apply_action`/`handle_client_message` synchron (R1),
+  OQ-25-Sperre, Szenenkatalog (`beispiel` + Startszene, keine Pfade).
+- `web/hub.py`: Sender-Task pro Browser, Antwort-FIFO (begrenzt),
+  Snapshot-Platz „latest wins“, Sende-Timeout, `publish()` ohne `await`.
+- `web/app.py`, `app.py`: eine Simulation für alle Browser; `hello` →
+  Snapshot; nach Aktionen Snapshot an alle; Binärframes → `error`.
+- View: `index.html` (Kopfzeile mit WS-/TCP-Status, SVG, Panels mit
+  Platzhaltern für M11), `geometry.js` (rein), `scene_view.js` (SVG, Welt in
+  `scale(1,-1)`, Beschriftungen ungespiegelt, radial versetzt), `main.js`,
+  `style.css` (responsive).
+- Browser-Funktionstest mit echtem Chromium (headless, DevTools-Protokoll),
+  als Integrationstest automatisiert. Alter Server: keiner lief auf 8000;
+  mein Entwicklungsserver auf 8765 wurde mit SIGINT regulär beendet. Neue
+  Version auf Port 8000 gestartet und im Browser ohne Cache geprüft.
+- Dokumentation: architecture (§2.2–2.4, §3.1 Vorfilter, §3.3 Vertrag neu,
+  §4 Zustellung/R1, §5), ADR-07 ergänzt, ADR-19/ADR-20 neu, requirements
+  (UI-01/02/04/09, UI-12 neu), OQ-25, review_findings (F-29 behoben, neuntes
+  Review F-32…F-34), implementation_plan (M9 ✅, F-32/F-33 bei M10),
+  test_strategy, problem_decomposition, performance (Kontrollmessung),
+  README.
+
+### Betroffene Dateien
+
+- Model: `src/robiemu/model/geometry.py`, `robot.py`, `simulation.py`, `sensors.py`
+- Controller: `src/robiemu/controller/web/messages.py`, `actions.py` (neu), `hub.py` (neu), `app.py`; `src/robiemu/app.py`
+- View: `src/robiemu/view/static/index.html`, `css/style.css`, `js/main.js`, `js/geometry.js` (neu), `js/scene_view.js` (neu)
+- Tests: `tests/integration/test_web_app.py` (neu geschrieben), `test_browser_view.py` (neu), `cdp.py` (neu), `conftest.py` (`web_server`), `tests/unit/test_sensors.py` (F-34), `tests/view/` (neu)
+- Doku: `README.md`, `docs/architecture.md`, `architecture_decisions.md`, `requirements.md`, `open_questions.md`, `review_findings.md`, `implementation_plan.md`, `test_strategy.md`, `problem_decomposition.md`, `performance.md`, `prompt_diary.md`
+
+### Tests und Testergebnisse
+
+| Lauf | Ergebnis |
+|------|----------|
+| `pytest` | **946 passed**, 1 warning (bekannte FastAPI/OpenTelemetry), 0 skipped |
+| `pytest .` | **946 passed**, 1 warning |
+| `--verify` | `OK` |
+| Original-RobiAPI / M8-TCP | alle bisherigen TCP- und RobiAPI-Tests im Gesamtlauf grün, keine Skips |
+| Node (`node --test`) | 8/8 (über pytest) |
+| Browser (Chromium headless, `test_browser_view.py`) | 7 passed, 4 Fenstergrössen, Konsole ohne Fehler/Warnungen |
+
+Zuwachs 821 → 946 (+125): u. a. 73 Web-Integrationstests, 7 Browsertests,
+4 F-34-Regressionstests, neue Doctests in `messages`, `actions`, `hub`,
+`geometry`, `simulation`.
+
+**Mutationsproben M9** (je angewendet, Wirkung geprüft, Original
+wiederhergestellt und mit `filecmp` bestätigt):
+- W1 OQ-25-Sperre entfernt, W2 Sperre auch für `stop`, W4 kein Sende-Timeout,
+  W5 Snapshots FIFO statt latest wins, W6 NaN akzeptiert, W7 Zusatzfelder
+  erlaubt, W8 F-29 rückgängig (`float()`), W10 Fehler an alle, W12 View ohne
+  y-Spiegelung, W13 Beschriftung gespiegelt, W14 SEN-11 nicht erkannt,
+  W15 Trefferpunkt aus gerundetem Wert, W16 Snapshot ohne Wände, W17
+  Szenenkatalog akzeptiert Pfade: **erkannt** (je 1 failed).
+- W3 Snapshot nur an Absender, W9 kein Snapshot nach Aktion, W11 kein
+  Anfangs-Snapshot: zuerst nur durch **Hänger** (300-s-Timeout des Skripts)
+  erkannt. Nach Einbau von `receive_json` mit 5-s-Timeout: je **1 failed**
+  in ~5 s.
+- F-34: „Toleranz 0“ (3 failed), „nur Kreis-Toleranz entfernt“ (2 failed),
+  „Polygon ohne Kantenlänge“ (1 failed). Der Test mit fast parallelen
+  Strahlen schlägt dabei nicht fehl; er ist eine Absicherung, die der
+  Rundungsrand bereits abdeckt.
+Endstand: 20 von 20 erkannt.
+
+**Browser-Funktionstest (tatsächlich, Chromium 158.0.8127.88 Built from source for Fedora release 45 (Forty Five) headless über
+DevTools-Protokoll, Screenshots angesehen):**
+- Spielfeld mit 4 Randwänden sichtbar; 3 grüne Streifen, schwarzer Fleck
+  (Szenenfarbe), 2 lila Hindernisse; Stapelreihenfolge
+  `streifen-1…3, fleck`.
+- Robi mit Kontur, 2 Rädern, blauem Richtungspfeil (auch gedreht korrekt:
+  28,6° → Spitze oben rechts), Kollisionskreis.
+- 2 Bodensensoren (Quadrate, gemessene Farbe), 8 Distanzsensoren mit
+  Strahlen; 6 Treffer (rote Punkte) exakt aus dem Snapshot, 2 freie Strahlen
+  bis 1 m gestrichelt; Sensor in der Mauer rot ohne Strahl (SEN-11),
+  Kontur bei Überlappung rot.
+- Beschriftungen 0–9 lesbar und nicht gespiegelt (CTM d > 0).
+- Konsole: zuerst 1 Fehler (404 `favicon.ico`), behoben mit leerem Icon;
+  danach keine Fehler, Warnungen oder Ausnahmen.
+- Layout 1920×1080, 1440×900, 1280×800, 900×900, 420×860: Feld vollständig,
+  Seitenverhältnis erhalten, kein horizontales Scrollen.
+- Live-Server Port 8000: Footer „Meilenstein M9“, alle JS-Module geladen,
+  WebSocket verbunden, Ping 0,5 ms, „TCP-Server nicht gestartet“.
+Der Browser lief headless; die Prüfung durch den Benutzer im eigenen Browser
+steht aus (Server läuft auf http://127.0.0.1:8000/).
+
+**Kontrollmessung F-34** (`model_sensors.py`): Miss frei 131 → 148 µs,
+blockiert 164 → 178 µs, Treffer 0,3 µs. TCP-Messungen nicht wiederholt.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Testhelfer `open_ws` rief `__enter__` auf und danach `with ws:` noch
+  einmal → der erste Web-Testlauf hing (mit `timeout` abgebrochen). Ersetzt
+  durch einen echten Context-Manager.
+- `pytest --timeout` gibt es nicht (Plugin nicht installiert).
+- Test „langsamer Browser“: zuerst mit websockets-Client und `max_queue=1`
+  und fester Schleife von 400 Aktionen. Der Client wurde nicht entfernt.
+  Untersuchung: Der Server ist so schnell, dass die Schleife in 0,37 s endete,
+  bevor der Sende-Timeout (0,5 s) ablief; instrumentiert wurde der Client
+  nach 45 Snapshots (1,9 MB) entfernt. Lösung: roher Socket, der nach dem
+  Handshake garantiert nicht liest, und zeitbasierte Schleife.
+- Erste Schwelle für die Snapshot-Grösse (50 kB) war geraten; gemessen
+  41,8 kB → auf 30 kB gesenkt.
+- CDP-Helfer: unsinnige Zeile für den Cache (`… if False else None`)
+  geschrieben und sofort durch `Network.setCacheDisabled` ersetzt;
+  websockets-`connect()` zuerst ohne Context-Manager (DeprecationWarning).
+- Doctest-Erwartungen zweimal falsch geschätzt (`hit_tolerance` 2.3e-05 statt
+  2.3166e-05; Wandkoordinate 2.05 statt 2.0500000000000003; Meldung
+  „unbekanntes Objekt“ statt „unbekannte Objekt-ID“) – korrigiert.
+- Ein Doctest-Versuch mit gepatchtem `re.search` ist hier nicht nötig
+  gewesen; die Mutationsläufe W3/W9/W11 zeigten aber, dass `TestClient` ohne
+  Timeout hängen kann.
+- Zuerst wirkte der breite Richtungspfeil bei Drehung mehrdeutig (er war
+  korrekt); schlanker gestaltet.
+- Layout: Bei 900×900 streckte sich die Spielfeldfläche auf die Höhe der
+  Seitenspalte → Höhe folgt jetzt dem Seitenverhältnis.
+
+### Korrekturen und Erkenntnisse
+
+- Ein Vorfilter ist nur exakt, wenn seine Ränder die **tatsächlichen**
+  Toleranzen des gefilterten Algorithmus abdecken, und die hängen von der
+  Form ab (Kreisradius, Kantenlänge), nicht von einer festen Konstante.
+- Gegendruck in WebSocket-Tests braucht einen Client, der garantiert nicht
+  liest; Bibliotheksclients lesen im Hintergrund weiter.
+- Tests mit blockierendem Empfang brauchen Timeouts, sonst wird ein Fehler
+  zum Hänger.
+- Werte prüft nur das Model (eine Quelle der Wahrheit); der Controller prüft
+  die Struktur (ADR-19).
+- Auslegung OQ-25: `setPatternLED` ist kein Fahrbefehl und bleibt erlaubt
+  (im Entscheid nicht ausdrücklich genannt, dokumentiert).
+- Der Hook erfasst auch automatische Hintergrund-Benachrichtigungen als
+  „Prompts“ (Einträge 032 und 033).
+- Kein Commit; M10/M11 nicht begonnen. Server läuft auf Port 8000.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 032 – Automatische Hintergrund-Benachrichtigung (Mutationslauf M9), kein Benutzerprompt
+
+<!-- prompt-meta: {"number": 32, "sha256": "ce82d74d3d4c12157ce108b9a558a0b03a5b9b26bad87d3f4014c6d5f5105e5d", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T21:02:45+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 21:02:45 +0100
+
+### Originalprompt
+
+```text
+<task-notification>
+<task-id>b4aa8d5fh</task-id>
+<tool-use-id>toolu_01485AsMdu2MN2pfKRck3e7z</tool-use-id>
+<output-file>/tmp/claude-1000/-home-marcel-git-robiemu/06c97029-8283-4a15-96b5-d817e9e7f4ee/tasks/b4aa8d5fh.output</output-file>
+<status>completed</status>
+<summary>Background command "Run 17 M9 mutation probes with restore and cmp check" completed (exit code 0)</summary>
+</task-notification>
+```
+
+### Ziel des Prompts
+
+Kein Benutzerprompt. Der `UserPromptSubmit`-Hook hat eine automatische
+Benachrichtigung von Claude Code über das Ende eines Hintergrundbefehls
+erfasst (Mutationslauf M9). Sie gehört zur Bearbeitung von Prompt 031.
+
+### Umsetzung durch die KI
+
+Ergebnis gelesen und in Prompt 031 weiterverarbeitet (Details dort).
+
+### Betroffene Dateien
+
+keine eigenen (siehe Prompt 031)
+
+### Tests und Testergebnisse
+
+siehe Prompt 031 (Mutationsproben)
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+keine
+
+### Korrekturen und Erkenntnisse
+
+Der Hook unterscheidet nicht zwischen Benutzerprompts und System-Benachrichtigungen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 033 – Automatische Hintergrund-Benachrichtigung (Warteschleife auf das Ende des Mutationslaufs), kein Benutzerprompt
+
+<!-- prompt-meta: {"number": 33, "sha256": "a8615aa2e5f049c764446034418df6f61a159403e3a9f53ed8459e56c46d4841", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-06T21:02:48+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-06 21:02:48 +0100
+
+### Originalprompt
+
+```text
+<task-notification>
+<task-id>bae2c28xj</task-id>
+<tool-use-id>toolu_01EemuwatA5Sid1mvVv4WmXG</tool-use-id>
+<output-file>/tmp/claude-1000/-home-marcel-git-robiemu/06c97029-8283-4a15-96b5-d817e9e7f4ee/tasks/bae2c28xj.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait until all 17 mutation results are written" completed (exit code 0)</summary>
+</task-notification>
+```
+
+### Ziel des Prompts
+
+Kein Benutzerprompt. Der `UserPromptSubmit`-Hook hat eine automatische
+Benachrichtigung von Claude Code über das Ende eines Hintergrundbefehls
+erfasst (Warteschleife auf das Ende des Mutationslaufs). Sie gehört zur Bearbeitung von Prompt 031.
+
+### Umsetzung durch die KI
+
+Ergebnis gelesen und in Prompt 031 weiterverarbeitet (Details dort).
+
+### Betroffene Dateien
+
+keine eigenen (siehe Prompt 031)
+
+### Tests und Testergebnisse
+
+siehe Prompt 031 (Mutationsproben)
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+keine
+
+### Korrekturen und Erkenntnisse
+
+Der Hook unterscheidet nicht zwischen Benutzerprompts und System-Benachrichtigungen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 034 – Prüfung, ob der WebSocket des laufenden Servers erreichbar ist
+
+<!-- prompt-meta: {"number": 34, "sha256": "e2fe962f9b031497ba58a15ca24c08b047b2487d1eb4225cd98141ae21280ab0", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T07:58:02+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 07:58:02 +0100
+
+### Originalprompt
+
+```text
+is the websocket on?
+```
+
+### Ziel des Prompts
+
+Prüfen, ob der nach Prompt 031 laufende Webserver (http://127.0.0.1:8000/) seinen WebSocket-Endpunkt tatsächlich bedient.
+
+### Umsetzung durch die KI
+
+Keine Codeänderung. Live-Prüfung gegen den laufenden Prozess: Port-Abfrage mit `ss`, HTTP-Abruf der Startseite mit `curl`, WebSocket-Verbindung auf `ws://127.0.0.1:8000/ws` mit dem Python-Paket `websockets` (hello, Anfangs-Snapshot, ping/pong).
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (nur dieser Eintrag)
+
+### Tests und Testergebnisse
+
+Tatsächliche Ausgabe:
+
+```text
+LISTEN 0      2048   127.0.0.1:8000   0.0.0.0:*    users:(("python",pid=754016,fd=12))
+HTTP 200
+hello {} None
+snapshot {'paused': False, 'time': 0.0} {'client_connected': False, 'tcp': None}
+pong
+```
+
+Der WebSocket ist aktiv: `hello` und der Anfangs-Snapshot kommen sofort nach dem Verbinden, `ping` wird mit `pong` beantwortet. `time` bleibt 0.0, da die Echtzeit-Simulation erst in M10 läuft; `tcp` ist in M9 erwartungsgemäss `null`.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Keine Korrekturen nötig. Der Server läuft weiterhin (PID 754016) für die manuelle Prüfung.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 035 – Prüfung, ob der TCP-Server läuft (Web-UI zeigt «nicht gestartet»)
+
+<!-- prompt-meta: {"number": 35, "sha256": "a2b0d883f3641f3aaf3aaffdbacbd573ba12ebb396a24da55dfa1d63ed5ae2e4", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T07:59:10+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 07:59:10 +0100
+
+### Originalprompt
+
+```text
+ist der tcp server gestartet? Dieser wird noch immer als ncoht gestartet in der web ui angezeigt
+```
+
+### Ziel des Prompts
+
+Klären, ob der TCP-Server läuft, da die Web-UI weiterhin «TCP-Server nicht gestartet» anzeigt.
+
+### Umsetzung durch die KI
+
+Keine Codeänderung. Lauschende Ports mit `ss` geprüft, Standard-TCP-Port in `config.py` (3000, OQ-08) und die Composition Root `app.py` nachgelesen. Ergebnis: Die Anzeige ist korrekt und entspricht dem M9-Auftrag («keine gemeinsame Echtzeit-Runtime im Webserver»). Der Webserver (`python -m robiemu`) startet in M9 keinen TCP-Server; das kommt erst in M10. Ein TCP-Server ist heute nur über den separaten Headless-Modus (`python -m robiemu --headless`, M8) verfügbar, dieser teilt aber keine Simulation mit der Web-UI.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (nur dieser Eintrag)
+
+### Tests und Testergebnisse
+
+Tatsächliche Beobachtung: Auf Port 3000 lauscht kein Prozess. Python-Prozesse mit lauschendem Port: 754016 (`.venv/bin/python -m robiemu`, Port 8000) und 75729 (`python app.py robot_1.local`, Port 8080, nicht Teil von RobiEmu, nicht angefasst).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Die Schlussmeldung zu Prompt 031 hat «TCP-Server nicht gestartet» zwar erwähnt, aber nicht deutlich genug gesagt, dass der Webserver in M9 bewusst keinen TCP-Server startet. Erkenntnis: Erwartbare Einschränkungen der manuellen Prüfung ausdrücklich nennen.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 036 – Manuelle Abnahme M9 durch den Benutzer, Abschluss der Prüfungen und Abschlussbericht M9
+
+<!-- prompt-meta: {"number": 36, "sha256": "0a27d5dadd19161350d3129613ef5c701ed39cdc7b640a9521811d628c17ebed", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T08:00:29+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 08:00:29 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+Ich habe die manuelle visuelle Abnahme von M9 am 07.12.2026 persönlich im Browser durchgeführt.
+
+Alle folgenden Prüfpunkte sind erfüllt:
+
+- [x] Spielfeld vollständig und unverzerrt dargestellt
+- [x] Roboterkontur und Räder korrekt dargestellt
+- [x] Fahrtrichtung eindeutig erkennbar
+- [x] Grüne Bodenmarkierungen sichtbar
+- [x] Violette Hindernisse sichtbar
+- [x] Alle zehn Sensorpositionen korrekt dargestellt
+- [x] Sensorstrahlen enden plausibel
+- [x] Layout bei unterschiedlichen Fenstergrössen verwendbar
+- [x] Keine Fehler in der Browser-Konsole
+- [x] WebSocket-Verbindungsstatus korrekt
+
+Dokumentiere diese Ergebnisse im Prompt-Tagebuch und in der Testdokumentation ausdrücklich als manuelle Abnahme durch den Benutzer, nicht als KI-generiertes Testergebnis.
+
+Schliesse die noch laufenden Arbeiten aus Prompt 031 ab.
+
+Überprüfe insbesondere:
+- WebSocket-Empfang in den Tests mit zuverlässigem Timeout.
+- Wiederholung der Mutationsproben, die bisher nur durch Hänger erkannt wurden.
+- Vollständige Wiederherstellung aller mutierten Dateien.
+- Keine verbleibenden Testprozesse.
+- Sämtliche Tests mit pytest und pytest .
+- Integritätsprüfung des Prompt-Tagebuchs.
+
+Erstelle anschliessend den vollständigen Abschlussbericht für M9.
+
+Beginne noch nicht mit M10 oder M11 und erstelle noch keinen Commit.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+- Die vom Benutzer gemeldete manuelle visuelle Abnahme von M9 im
+  Prompt-Tagebuch und in der Testdokumentation ausdrücklich als
+  **Benutzerabnahme** dokumentieren, nicht als KI-Testergebnis.
+- Offene Prüfungen aus Prompt 031 abschliessen: Timeouts beim
+  WebSocket-Empfang, Wiederholung der Hänger-Mutationen, Wiederherstellung
+  aller mutierten Dateien, keine verbleibenden Testprozesse, `pytest` und
+  `pytest .`, `--verify`.
+- Vollständigen Abschlussbericht M9 erstellen. Kein Commit, kein M10/M11.
+
+### Umsetzung durch die KI
+
+**Manuelle Abnahme durch den Benutzer (07.12.2026).** Das ist kein
+KI-generiertes Ergebnis. Der Benutzer meldet alle zehn Prüfpunkte als erfüllt;
+der Wortlaut steht unverändert im Originalprompt oben. Übernommen nach
+`test_strategy.md` §5.1 (als Zitat und ausdrücklich als Benutzerabnahme
+gekennzeichnet) und als Verweis in `implementation_plan.md` (Zeile M9).
+Den Abschnitt «Manuelle Verifikation durch den Benutzer» von Eintrag 031 hat
+die KI gemäss CLAUDE.md **nicht** ausgefüllt.
+
+**Timeouts beim WebSocket-Empfang.** Alle Empfangsstellen in den Tests
+durchgesehen. `receive_json` (5 s über `anyio.fail_after`) und
+`recv(timeout=5)` waren vorhanden. Lücke gefunden: Der rohe Socket im
+Slow-Client-Test wartete ohne Timeout auf die Handshake-Antwort. Behoben mit
+`raw.settimeout(RECEIVE_TIMEOUT_S)`.
+
+**Mutationen W3/W9/W11 wiederholt.** Skript im Scratchpad: Sicherung,
+Mutation, Testlauf mit äusserem 120-s-Timeout, Wiederherstellung, Prüfung mit
+`filecmp`.
+
+**Wiederherstellung.** Alle Sicherungskopien der M9-Mutationen (`actions`,
+`app`, `hub`, `messages`, `simulation`, `geometry.py`, `geometry.js`,
+`scene_view.js`) und von M8 (`session`, `server`) sind byte-genau gleich wie
+die aktuellen Quellen. `sim.bak` weicht ab, ist aber die Sicherung von vor
+dem F-29-Umbau. Der Diff zeigt nur die gewollte F-29-Änderung.
+
+**Verbleibende Prozesse und Dateien.** Keine Test-, uvicorn- oder
+Chromium-Prozesse. Gefunden wurden aber 85 Restverzeichnisse
+`/tmp/org.chromium.Chromium.*` aus früheren Browsertestläufen
+(Singleton-Socket bzw. leer). Ursache: Chromium räumt sie nach SIGTERM nicht
+auf. Behoben in `tests/integration/cdp.py`: Chromium erhält `TMPDIR` im
+temporären Profil, das `close()` löscht. Die Reste wurden nach
+Inhaltsprüfung entfernt (75 Singleton-Verzeichnisse, 10 leere
+Fetcher-Verzeichnisse vom 06.12., alle dem Benutzer gehörend).
+
+Danach `test_strategy.md` §4.3 und §5 nachgeführt, alle Tests zweimal
+vollständig ausgeführt und `--verify` geprüft. Der Webserver auf Port 8000
+(PID 754016) läuft weiter.
+
+### Betroffene Dateien
+
+- `tests/integration/test_web_app.py` (Timeout am rohen Socket)
+- `tests/integration/cdp.py` (`TMPDIR` für Chromium im Profil)
+- `docs/test_strategy.md` (§4.3 Timeouts/Mutationen, §5 Aufräumen, §5.1 manuelle Abnahme durch den Benutzer)
+- `docs/implementation_plan.md` (Verweis auf die Benutzerabnahme bei M9)
+- `docs/prompt_diary.md` (dieser Eintrag)
+
+### Tests und Testergebnisse
+
+**A. Manuelle Abnahme durch den Benutzer, 07.12.2026** (keine KI-Prüfung;
+Wortlaut im Originalprompt): alle zehn Prüfpunkte erfüllt.
+
+**B. Von der KI ausgeführte Prüfungen** (tatsächliche Ausgabe):
+
+```text
+W3 Snapshot nur an Absender: rc=1 5.6s | 1 failed, 30 passed, 1 warning in 5.37s | FAILED tests/integration/test_web_app.py::test_multiple_browsers_see_same_simulation
+  wiederhergestellt: True
+W9 kein Snapshot nach Aktion: rc=1 5.5s | 1 failed, 15 passed, 1 warning in 5.26s | FAILED tests/integration/test_web_app.py::test_motor_commands_via_shared_command_layer[drive-args0-expected0]
+  wiederhergestellt: True
+W11 kein Anfangs-Snapshot: rc=1 5.4s | 1 failed, 8 passed, 1 warning in 5.23s | FAILED tests/integration/test_web_app.py::test_websocket_hello_then_full_snapshot
+  wiederhergestellt: True
+Endzustand identisch: True
+```
+
+Gleicher SHA-256 von `app.py` vor und nach dem Lauf (`a1b5c80e…46fd2`).
+
+| Prüfung | Ergebnis |
+|---|---|
+| Browsertests nach `TMPDIR`-Fix | 7 passed; Chromium-Reste in `/tmp` vorher 85, nachher 85 (kein neuer) |
+| `pytest` (Endstand) | **946 passed**, 1 warning (bekannte FastAPI/OpenTelemetry), 0 skipped, 34,21 s |
+| `pytest .` (Endstand) | **946 passed**, 1 warning, 0 skipped, 34,14 s |
+| `--verify` | `OK` |
+| Prozesse nach den Läufen | keine pytest-, uvicorn- oder Chromium-Prozesse; `/tmp/org.chromium.Chromium.*` und `/tmp/robiemu-cdp-*`: 0 |
+| Server Port 8000 | läuft (PID 754016), HTTP 200 |
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- In Prompt 031 war der Timeout-Schutz unvollständig: Der rohe Socket im
+  Slow-Client-Test konnte beim Handshake unbegrenzt warten.
+- Die Browsertests hinterliessen seit Prompt 031 bei jedem Start ein
+  Chromium-Verzeichnis in `/tmp`. Die Aussage «Browsertest räumt auf» galt
+  nur für das eigene Profil.
+- Eine erste Prozessabfrage zeigte 2 Chromium-Prozesse; eine sofortige zweite
+  Abfrage fand keine. Es waren sich beendende Prozesse des gerade gelaufenen
+  Tests. In der Endkontrolle traf `grep pytest` nur die eigene Shell-Zeile.
+
+### Korrekturen und Erkenntnisse
+
+- «Keine verbleibenden Testprozesse» auch auf Dateien ausdehnen: Externe
+  Programme wie Chromium legen ausserhalb des eigenen Profils Dateien ab.
+  `TMPDIR` in ein Verzeichnis umlenken, das der Test selbst löscht.
+- Bei jeder Empfangsstelle (auch rohe Sockets) den Timeout vor dem ersten
+  Lesen setzen.
+- Benutzerabnahmen nur mit Quelle (Promptnummer) und Datum übernehmen, klar
+  getrennt von KI-Ergebnissen. Die Testzahl bleibt 946, weil keine Tests
+  hinzukamen, nur Härtungen bestehender Tests.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 037 – M9-Freigabe, OQ-25-Ergänzung (setPatternLED gesperrt), Prüfung vor dem Commit, Commit und Push M9
+
+<!-- prompt-meta: {"number": 37, "sha256": "503b90cf3f38bef724c1f20bd50f9d6bccf73ab70af15c5d31824440551252c5", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T08:23:25+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 08:23:25 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M9 wird auf Basis der vorliegenden automatisierten Testergebnisse und meiner persönlichen visuellen Abnahme vom 07.12.2026 vorläufig freigegeben.
+
+**Ergänzende Entscheidung zu OQ-25**
+
+Solange ein TCP-Client verbunden ist, werden neben den manuellen Fahrbefehlen auch manuelle setPatternLED-Befehle aus dem Web Controller gesperrt.
+
+Das externe Steuerprogramm besitzt während der Verbindung die Hoheit über Motoren und Pattern-LEDs.
+
+Weiterhin erlaubt bleiben:
+- stop
+- Sensorabfragen
+- Szenenbearbeitung
+- Manuelle Positionierung des Robi
+- Pause
+- Reset
+- Szenenwechsel
+
+Ergänze die serverseitige Sperre für setPatternLED und entsprechende Regressionstests. Die Prüfung und Befehlsausführung erfolgen weiterhin ohne await dazwischen.
+
+Aktualisiere OQ-25 und die betroffenen Architektur- und Requirement-Dokumente.
+
+**Manuelle Abnahme**
+
+Die Dokumentation meiner visuellen Abnahme in test_strategy.md §5.1 und im Prompt-Tagebuch ist ausreichend. Verändere den für den Benutzer reservierten Abschnitt in Eintrag 031 nicht stellvertretend.
+
+**Überprüfe vor dem Commit:**
+
+- Alle bisherigen 946 Tests sowie die neuen Regressionstests bestehen mit pytest und pytest .
+- Die Original-RobiAPI-Kompatibilitätstests werden tatsächlich ausgeführt.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle 20 Mutationen wurden vollständig rückgängig gemacht.
+- Keine Sicherungsdateien, temporären Dateien oder Referenzunterlagen werden committet.
+- Keine verwaisten Testprozesse oder temporären Chromium-Profile verbleiben.
+- M9 ist im Implementierungsplan als abgeschlossen markiert.
+- F-29 und F-34 sind als behoben dokumentiert.
+- F-32 und F-33 bleiben für M10 vorgemerkt.
+- Der WebSocket-Vertrag entspricht der tatsächlichen Implementierung.
+- Langsame Browser können andere Clients nicht blockieren.
+- Snapshots dürfen ersetzt werden, zuverlässige Nachrichten wie pong und error dürfen dabei nicht verloren gehen.
+- Die manuelle Abnahme ist klar von den automatisierten Testergebnissen getrennt.
+- Die bestehende Headless-Runtime und TCP-Kommunikation funktionieren weiterhin.
+
+Dokumentiere die tatsächlichen Prüfergebnisse im Prompt-Tagebuch.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M9 web controller and SVG visualization
+
+Pushe auf origin/main und teile mir den Commit-Hash mit.
+
+Lasse den aktuellen Webserver unter http://127.0.0.1:8000/ laufen.
+
+Beginne noch nicht mit M10 oder M11. Zuerst erfolgt die unabhängige Codeprüfung von M9.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+- M9 ist vorläufig freigegeben, auf Basis der automatisierten Tests und der
+  visuellen Abnahme des Benutzers vom 07.12.2026.
+- **Ergänzender Entscheid OQ-25:** Bei verbundenem TCP-Client ist auch
+  manuelles `setPatternLED` aus dem Web-Controller gesperrt. Das
+  Steuerprogramm hat die Hoheit über Motoren und Pattern-LEDs.
+  Weiterhin erlaubt sind `stop`, Sensorabfragen, Szenenbearbeitung,
+  Positionieren, Pause, Reset und Szenenwechsel.
+- Serverseitige Sperre und Regressionstests ergänzen, ohne `await` zwischen
+  Prüfung und Ausführung. OQ-25, Architektur- und Requirement-Dokumente
+  nachführen.
+- Den reservierten Benutzerabschnitt von Eintrag 031 nicht verändern.
+- Prüfliste vor dem Commit abarbeiten, Ergebnisse dokumentieren, Commit
+  „feat: implement M9 web controller and SVG visualization“, Push auf
+  origin/main, Hash melden.
+- Server auf Port 8000 laufen lassen, M10/M11 nicht beginnen.
+
+### Umsetzung durch die KI
+
+1. **Sperre:** In `web/actions.py` wurde `MANUAL_DRIVE_COMMANDS` zu
+   `TCP_OWNED_COMMANDS = (Drive, Turn, SetLeftDriveSpeed, SetRightDriveSpeed,
+   SetPatternLED)`; `Stop` gehört bewusst nicht dazu. Die Prüfung bleibt im
+   synchronen `_apply` unmittelbar vor `execute` (R1, kein `await`).
+   Modul-Docstring und Doctest ergänzt: LED abgelehnt, LED-Zustand
+   unverändert.
+2. **Regressionstests** in `tests/integration/test_web_app.py`:
+   - `test_pattern_led_rejected_while_tcp_client_connected[True/False]`:
+     `error` mit „OQ-25“, kein Snapshot, LED-Zustand des Steuerprogramms
+     unverändert, späterer TCP-LED-Befehl wirkt.
+   - `test_lock_ends_when_tcp_client_disconnects`: kein Latch.
+   - Im Test der erlaubten Aktionen wurde `setPatternLED` durch `load_scene`
+     (Szenenwechsel) ersetzt.
+3. **Mutationsprobe W18** (`SetPatternLED` aus der Sperrliste entfernt):
+   erkannt, danach wiederhergestellt (`filecmp`).
+4. **Dokumente:** `open_questions.md` (OQ-25 ergänzt, frühere KI-Auslegung
+   ersetzt), `requirements.md` (UI-12, Stand), `architecture_decisions.md`
+   (ADR-20), `architecture.md` (§3.3 `command`, Tabelle der offenen Fragen),
+   `test_strategy.md` (§4.3).
+5. **Prüfliste** abgearbeitet (siehe Tests). Den Webserver auf Port 8000 neu
+   gestartet, damit er die Sperre enthält.
+6. Eintrag 031, Abschnitt «Manuelle Verifikation», **nicht** verändert.
+
+### Betroffene Dateien
+
+- `src/robiemu/controller/web/actions.py`
+- `tests/integration/test_web_app.py`
+- `docs/open_questions.md`, `docs/requirements.md`, `docs/architecture_decisions.md`, `docs/architecture.md`, `docs/test_strategy.md`
+- `docs/prompt_diary.md` (dieser Eintrag)
+- Commit enthält zudem alle bisher uncommitteten M9-Dateien aus den Prompts 031–036.
+
+### Tests und Testergebnisse
+
+Von der KI ausgeführte Prüfungen (tatsächliche Ergebnisse). Die manuelle
+Abnahme des Benutzers steht getrennt in Eintrag 036 und test_strategy.md §5.1.
+
+| Prüfpunkt | Ergebnis |
+|---|---|
+| Doctest `actions.py` | 7 passed |
+| Neue OQ-25-Tests (`-k "tcp_client or lock_ends"`) | 8 passed |
+| Mutation W18 (LED nicht gesperrt) | 4 failed (Doctest `apply_action`, beide LED-Tests, `test_lock_ends…`); wiederhergestellt: True |
+| `pytest` | **949 passed** (946 + 3 neue), 1 warning (FastAPI/OpenTelemetry), 0 skipped, 34,08 s |
+| `pytest .` | **949 passed**, 1 warning, 0 skipped, 33,98 s |
+| Original-RobiAPI | `test_reference_files`, `test_tcp_server`, `test_headless`: 57 passed, 0 skipped; Hashes `RobiAPI.py` 61e7f45d…, `Verbindung.py` 9e79e1aa…, unverändert |
+| `--verify` | `OK` |
+| Mutationen rückgängig | Sicherungskopien von M8 (`session`, `server`) und M9 (`app`, `hub`, `messages`, `simulation`, `geometry.py`, `geometry.js`, `scene_view.js`, `actions` nach W18) byte-gleich; `actions.py` gegenüber dem Stand vor Prompt 037 nur die gewollte OQ-25-Änderung |
+| Commit-Inhalt | nur Quellen, Tests, Docs; `references/` ignoriert; keine `.bak`/`.orig`/`.log`/`.png` |
+| Prozesse / Chromium-Profile | keine pytest-, uvicorn-, Chromium- oder Headless-Prozesse; `/tmp/org.chromium.Chromium.*` und `/tmp/robiemu-cdp-*`: 0 |
+| M9 im Plan | ✅, mit Verweis auf die Benutzerabnahme |
+| F-29 / F-34 | `review_findings.md`: **behoben** (M9, Prompt 031) |
+| F-32 / F-33 | `review_findings.md`: offen → **M10**; im Plan bei M10 aufgeführt |
+| WebSocket-Vertrag | Live-Vergleich mit `architecture.md` §3.3: Nachrichtentypen hello/snapshot/pong/error, alle 8 Client-Typen und 6 Befehle dokumentiert; alle Snapshot-Schlüssel ausser den Szenenschlüsseln in §3.3, diese (`width`, `height`, `shape`, `points`, `cx`, `cy`, `r`) im referenzierten Szenenformat §3.4 |
+| Langsame Browser | `test_slow_browser_does_not_block_others` passed (echter uvicorn, nicht lesender Socket) |
+| `pong`/`error` gehen nicht verloren | Doctest `ClientHub`: zwei Snapshots + `pong` → `['pong', 's2']` (Snapshot ersetzt, Antwort erhalten); im Gesamtlauf grün |
+| Headless-Runtime / TCP | `test_headless.py` 5 passed, inkl. Original-RobiAPI; TCP-Tests im Gesamtlauf grün |
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- Die KI-Auslegung aus Prompt 031 („`setPatternLED` bleibt erlaubt“) wurde
+  vom Benutzer anders entschieden. Sie war als offene Auslegung markiert und
+  ist jetzt in allen Dokumenten ersetzt.
+- Der Server auf Port 8000 lief nach der Codeänderung noch mit dem alten
+  Stand. Ein laufender Prozess lädt geänderten Code nicht nach. Deshalb
+  wurde er neu gestartet.
+- Mit W18 sind es jetzt 21 Mutationsproben (20 aus M9 + W18).
+
+### Korrekturen und Erkenntnisse
+
+- Gesperrte Befehle stehen in einer einzigen Tupel-Konstante. Eine
+  Erweiterung ist eine Zeile, und Mutationsproben erfassen sie gezielt.
+- Erlaubte Aktionen positiv testen, inklusive Szenenwechsel, und das Ende
+  der Sperre ausdrücklich prüfen. Sonst bliebe ein Latch unbemerkt.
+- Commit: `feat: implement M9 web controller and SVG visualization` auf
+  `main`. Den Hash kann der Commit selbst nicht enthalten; er steht in der
+  Antwort an den Benutzer und im nächsten Eintrag.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)

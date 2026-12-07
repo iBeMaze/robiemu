@@ -453,6 +453,15 @@ blockiert 159 µs, Miss 131 / 164 µs, Treffer 0,3 µs, Physikschritt 173 / 572 
 Das liegt im Bereich der Stufe O5 in §2.3. Die TCP-Messungen wurden nicht
 wiederholt.
 
+**Kontrolle nach F-34 (Prompt 031):** Die Vorfilter-Boxen enthalten jetzt die
+Treffertoleranz jeder Form (`hit_box`, pro `sense()` berechnet). Messung mit
+`model_sensors.py` (21:03, Load average 1,3): `sense()` frei 137 µs, blockiert
+171 µs, Miss 148 / 178 µs, Treffer 0,3 µs. Gegenüber Prompt 030 kostet eine
+Neuberechnung damit etwa 10–13 % mehr. Hochgerechnet auf den ungünstigsten
+TCP-Fall (10-ms-Takt, nur Neuberechnungen, Median 0,33 ms) sind das rund
++0,02 ms; NFR-02 bleibt mit grosser Reserve erfüllt. Die TCP-Messungen wurden
+nicht wiederholt. Eine allgemeine Optimierung war ausdrücklich nicht verlangt.
+
 ## 3. M10 – Kombinierte Abnahme
 
 _ausstehend_ (TCP + WebSocket-Broadcast + Runtime, NFR-02/03/10 gleichzeitig,

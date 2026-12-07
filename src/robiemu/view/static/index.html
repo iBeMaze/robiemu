@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RobiEmu</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/main.js"></script>
 </head>
@@ -11,28 +12,52 @@
   <header class="topbar">
     <h1>RobiEmu</h1>
     <span class="subtitle">Emulator für den Schulroboter Robi</span>
+    <div class="status" aria-label="Verbindungsstatus">
+      <span id="ws-state" class="badge badge--off" title="Verbindung Browser ↔ RobiEmu">WebSocket getrennt</span>
+      <span id="tcp-state" class="badge badge--neutral" title="Steuerprogramm (TCP)">TCP –</span>
+    </div>
   </header>
 
   <main class="layout">
-    <section class="stage" aria-label="Simulationsansicht">
-      <p class="placeholder">Die Simulationsansicht folgt ab Meilenstein M9.</p>
+    <section class="stage" aria-label="Spielfeld">
+      <svg id="scene" class="scene" role="img" aria-label="Spielfeld mit Robi" preserveAspectRatio="xMidYMid meet"></svg>
+      <p id="stage-note" class="stage-note">Warte auf den Zustand des Servers …</p>
     </section>
 
-    <aside class="panel" aria-label="Verbindung">
-      <h2>Verbindung zum Server</h2>
-      <dl>
-        <dt>WebSocket</dt>
-        <dd><span id="ws-state" class="badge badge--off">getrennt</span></dd>
-        <dt>Server-Version</dt>
-        <dd id="server-version">–</dd>
-        <dt>Ping (Umlaufzeit)</dt>
-        <dd id="ping-rtt">–</dd>
-        <dt>Pongs empfangen</dt>
-        <dd id="pong-count">0</dd>
-      </dl>
+    <aside class="side">
+      <section class="panel" aria-label="Simulation">
+        <h2>Simulation</h2>
+        <dl>
+          <dt>Szene</dt><dd id="scene-name">–</dd>
+          <dt>Zeit</dt><dd id="sim-time">–</dd>
+          <dt>Status</dt><dd id="sim-paused">–</dd>
+          <dt>Pose</dt><dd id="robot-pose">–</dd>
+          <dt>Motoren</dt><dd id="robot-motors">–</dd>
+          <dt>Kollision</dt><dd id="robot-overlap">–</dd>
+        </dl>
+      </section>
+
+      <section class="panel" aria-label="Verbindung">
+        <h2>Verbindung</h2>
+        <dl>
+          <dt>Server</dt><dd id="server-version">–</dd>
+          <dt>Ping</dt><dd id="ping-rtt">–</dd>
+          <dt>Letzter Fehler</dt><dd id="last-error">–</dd>
+        </dl>
+      </section>
+
+      <section class="panel panel--placeholder" aria-label="Sensoren">
+        <h2>Sensoren</h2>
+        <p>Sensorwert-Tabelle und Pattern-LEDs folgen in M11.</p>
+      </section>
+
+      <section class="panel panel--placeholder" aria-label="Steuerung">
+        <h2>Steuerung</h2>
+        <p>Fahrsteuerung, Ziehen und Drehen folgen in M11.</p>
+      </section>
     </aside>
   </main>
 
-  <footer class="footer">OST · AI-Assisted Programming · Meilenstein M0</footer>
+  <footer class="footer">OST · AI-Assisted Programming · Meilenstein M9</footer>
 </body>
 </html>

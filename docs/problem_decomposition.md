@@ -132,15 +132,16 @@ RobiEmu
 │   │       ├── Inaktivitäts-Timeout                                (OQ-15, M8: tcp.server)
 │   │       └── beim Trennen: stop + Status idle                     (OQ-15, M8: tcp.server)
 │   │
-│   └── 2.3 Web Controller (controller.web)
+│   └── 2.3 Web Controller (controller.web) ✅ M9
 │       ├── 2.3.1 HTTP: statische View ausliefern (index.html, js, css)
-│       ├── 2.3.2 WebSocket-Nachrichten
-│       │   ├── ƒ parse_client_message(json) → Command | UiAction | Fehler
-│       │   └── ƒ snapshot_to_json(snapshot) → dict
-│       ├── 2.3.3 Manuelle Steuerung → Commands (gleiche Befehlsschicht)  ⚑ OQ-25
-│       └── 2.3.4 Szenen-Aktionen: verschieben, drehen, entfernen, reset, Szene laden
+│       ├── 2.3.2 WebSocket-Nachrichten (web.messages, rein)
+│       │   ├── ƒ parse_client_message(text) → Ping | CommandAction | Szenen-Aktion | MessageError
+│       │   └── ƒ snapshot_message(snapshot, tcp) → dict
+│       ├── 2.3.3 Manuelle Steuerung → Commands (gleiche Befehlsschicht), OQ-25 → UI-12 (web.actions)
+│       ├── 2.3.4 Szenen-Aktionen: verschieben, drehen, entfernen, reset, Szene laden (Katalog)
+│       └── 2.3.5 Zustellung pro Browser, latest wins (web.hub, ADR-07)
 │
-├── 3 View (robiemu/view/static) – Browser, keine Physik
+├── 3 View (robiemu/view/static) – Browser, keine Physik  (3.1/3.2 ✅ M9 ohne Spur; 3.3/3.4 M11)
 │   ├── 3.1 Verbindung: WebSocket öffnen, Snapshots empfangen, Aktionen senden
 │   ├── 3.2 Darstellung (SVG): Spielfeld, Markierungen (grün), Hindernisse (lila),
 │   │        Robi (Pose, Räder, Sensoren, Sensorstrahlen), Spur      → UI-01, UI-02, UI-08, UI-09

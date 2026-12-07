@@ -88,8 +88,10 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 | `tcp.protocol` | **Rein:** Zeilen aus dem Bytestrom lösen (`split_lines`, §3.2.1), Request → `Command` parsen (tolerant), Ergebnis → Antwortzeile formatieren. Unbekanntes → `ProtocolError` → leere Zeile (COM-08). Kein Socket, kein `asyncio`. |
 | `tcp.session` | **Rein (M8):** `SessionSlot` (Ein-Verbindungs-Regel, Prüfen + Belegen in einem Aufruf, R2; nur der Besitzer gibt frei) und `answer_line` (eine Zeile → genau eine Antwortzeile, Fehler → leere Zeile + Log). |
 | `tcp.server` | asyncio-TCP-Server (M8): Verbindungsannahme, Sitzung, Inaktivitäts- und Sende-Timeout, Abgabe nach N Requests (R4), Motorstopp und `idle` beim Trennen, kontrolliertes Herunterfahren. Enthält keine Protokoll-, Befehls- oder Simulationslogik (§3.2.2). |
-| `web.messages` | **Rein:** WebSocket-JSON ↔ `Command` bzw. UI-Aktion. Snapshot → JSON. |
-| `web.app` | FastAPI-App-Factory: statische Dateien, `/ws`-Endpunkt, Client-Verwaltung für Broadcast. |
+| `web.messages` | **Rein (M9):** WebSocket-Vertrag (§3.3). Snapshot → JSON, Client-Text → typisierte Nachricht (Struktur-Validierung), `encode`/`decode` (kein NaN/Infinity). |
+| `web.actions` | **Rein (M9):** Aktion synchron auf der Simulation ausführen (R1), Motor/LED über `commands.execute`, OQ-25-Sperre (UI-12), Szenenkatalog für `load_scene`. |
+| `web.hub` | Zustellung an die Browser (ADR-07, M9): pro Browser Sender-Task, Antwort-FIFO, Snapshot-Platz „latest wins“, Sende-Timeout. `publish()` ohne `await`; in M10 auch vom Broadcast benutzt. |
+| `web.app` | FastAPI-App-Factory (I/O): statische Dateien, `/ws`-Endpunkt, Hub im `lifespan`. |
 
 ### 2.3 View – `robiemu/view/static`
 
@@ -97,9 +99,10 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 |-------|---------------|
 | `index.html` | Layout: Spielfeld (SVG) + Seitenpanels |
 | `css/style.css` | Gestaltung |
-| `js/main.js` | Einstieg, verbindet die Module |
+| `js/main.js` | Einstieg, verbindet die Module, Statusanzeigen (M9) |
 | `js/connection.js` | WebSocket: verbinden, Snapshots empfangen, Aktionen senden, Reconnect |
-| `js/scene_view.js` | SVG-Darstellung von Spielfeld, Markierungen, Hindernissen, Robi, Sensorstrahlen, Spur |
+| `js/geometry.js` | Reine Darstellungshilfen (M9): y-Spiegelung, `viewBox`, Richtungspfeil, Lage der Beschriftungen, Sensor-Darstellungsart; getestet mit `node --test` |
+| `js/scene_view.js` | SVG-Darstellung von Spielfeld, Wänden, Markierungen, Hindernissen, Robi und Sensorstrahlen (M9; Spur ab M11) |
 | `js/panels.js` | Sensorwert-Tabelle, LEDs, Verbindung/Port, Motoren/Encoder |
 | `js/interaction.js` | Maus/Tastatur → Aktionen (ziehen, drehen, entfernen, manuell fahren, Reset) |
 
@@ -119,9 +122,12 @@ nur die Zielposition. Ob die Position zulässig ist, entscheidet das Model.
   läuft sie über `python -m robiemu --headless`. In M10 startet `app` **dieselbe**
   `Runtime` im `lifespan` und ergänzt den Broadcast (ADR-17). Eine zweite
   Runtime-Architektur gibt es nicht.
-- `app`: **Composition Root**. Erstellt Simulation, Web-App und TCP-Server
-  und startet im FastAPI-`lifespan` die Simulationsschleife, den TCP-Server
-  und den Broadcast als asyncio-Tasks.
+- `app`: **Composition Root**. Erstellt **eine** Simulation (Startszene aus
+  `--scene` oder Beispielszene) und übergibt sie mit dem Szenenkatalog dem
+  Web-Controller (M9). Alle Browser sehen dieselbe Instanz. Ab M10 startet
+  der `lifespan` mit **derselben** Instanz die `Runtime` (Sim-Loop,
+  TCP-Server) und den Broadcast über `app.state.hub`. In M9 laufen im
+  Webserver weder Sim-Loop noch TCP-Server.
 - `__main__`: `python -m robiemu [--tcp-port 3000] [--http-port 8000] [--scene …]`;
   mit `--headless` nur Simulation und TCP-Server (M8).
 
@@ -194,10 +200,15 @@ Sensoren werden pro Snapshot genau einmal berechnet (`sensors.sense`).
   Listen werden beim Erzeugen in Tupel umgewandelt).
 - Details: performance.md §2.5.
 
-**Exakte Vorfilter im Sensorpfad (M8.1):**
-- `geometry.bounding_box`, `in_box` (± `EPS`) und `ray_may_hit_box`
-  (Slab-Test, Rand 10⁻⁶ m) überspringen Formen, die sicher nicht getroffen
-  werden oder den Punkt sicher nicht enthalten.
+**Exakte Vorfilter im Sensorpfad (M8.1, korrigiert in M9 wegen F-34):**
+- `geometry.hit_box` (Bounding Box, erweitert um `hit_tolerance`), `in_box`
+  (± `EPS`) und `ray_may_hit_box` (Slab-Test, zusätzlicher Rand 10⁻⁶ m für
+  Rundungsfehler) überspringen Formen, die sicher nicht getroffen werden oder
+  den Punkt sicher nicht enthalten.
+- `hit_tolerance` deckt die Treffertoleranzen des Raycastings ab: Kreis
+  √(r² + EPS) − r (Diskriminante bis `-EPS`), Polygon EPS · (längste Kante + 2)
+  (Kantenparameter bis `1 + EPS`). Ein fester Rand allein reichte bei sehr
+  kleinen Kreisen und sehr langen Kanten nicht (F-34).
 - Verwendet nur in `sensors.nearest_hit` und `environment.floor_color_at`.
   Die Kollision ist unverändert.
 - Die Randwände werden pro Spielfeldgrösse zwischengespeichert (F-20).
@@ -371,51 +382,78 @@ finally: SessionSlot.release(token) → nur falls noch Besitzer:
 
 ### 3.3 WebSocket-Vertrag (Controller ↔ View)
 
-> Grundlage ist der Model-`Snapshot` (§3.1). JSON-Serialisierung, `tcp_port`
-> und `peer` ergänzt der Web-Controller (M9/M10); sie gehören nicht ins Model.
+> Umgesetzt in M9 (`controller/web/messages.py`, Doctests; Vertragstest
+> `tests/integration/test_web_app.py::test_snapshot_contract_all_fields_and_types`).
+> Grundlage ist der Model-`Snapshot` (§3.1). Alle Koordinaten sind
+> SI-Weltkoordinaten (m, rad, y nach oben); nur die View spiegelt y für SVG.
+> Punkte sind `[x, y]`. Werte werden nicht gerundet.
 
-**Server → Browser** (`type: "snapshot"`, ca. 30 Hz, vollständiger Zustand, ADR-07):
+**Ablauf:** Nach dem Verbinden sendet der Server `hello` und danach einen
+vollständigen `snapshot`. Nach jeder erfolgreichen Aktion erhalten **alle**
+Browser einen neuen Snapshot. `pong` und `error` gehen nur an den Absender.
+Ab M10 kommt zusätzlich der periodische Snapshot (~30 Hz) dazu.
 
-```json
-{
-  "type": "snapshot",
-  "time": 12.34,
-  "robot": {
-    "x": 0.500, "y": 0.400, "heading": 1.5708,
-    "left_speed": 10, "right_speed": 10,
-    "encoders": [1234, 1230],
-    "pattern_leds": [[0,1,0],[0,0,0],[1,1,1],[0,0,0]],
-    "sensors": [
-      {"index": 0, "kind": "floor",    "value": 120, "x": 0.520, "y": 0.420},
-      {"index": 2, "kind": "distance", "value": 350, "x": 0.510, "y": 0.430,
-       "hit": {"x": 0.510, "y": 0.780}}
-    ],
-    "outline": [[0.45, 0.35], [0.55, 0.35], [0.55, 0.45], [0.45, 0.45]]
-  },
-  "scene": {
-    "arena": {"width": 2.0, "height": 1.5},
-    "obstacles": [{"id": "o1", "shape": {"type": "circle", "cx": 0.3, "cy": 0.3, "r": 0.08}, "color": "#9b59b6"}],
-    "markings":  [{"id": "m1", "shape": {"type": "polygon", "points": [[1.0, 0.2], [1.4, 0.2], [1.2, 0.6]]}, "color": "#2ecc71"}]
-  },
-  "connection": {"state": "idle", "tcp_port": 3000, "peer": null},
-  "paused": false
-}
+**Server → Browser:**
+
+```text
+{"type": "hello", "app": "RobiEmu", "version": "0.1.0"}
+{"type": "pong", "id": <wie im ping>, "server_time": <Unix-Zeit s>}
+{"type": "error", "message": "<Text>"}
+{"type": "snapshot",
+ "time": 0.0,                                   # Simulationszeit s
+ "paused": false,
+ "robot": {
+   "pose": {"x": 0.3, "y": 0.75, "heading": 0.0},
+   "motors": {"left": 0, "right": 0},           # Sollwerte [-100, 100]
+   "encoders": {"left": 0, "right": 0},
+   "pattern_leds": [[false, false, false], …],  # 4 × 3
+   "outline": [[x, y], …],                      # Kontur, Welt
+   "wheels": [[[x, y] ×4], [[x, y] ×4]],        # links, rechts
+   "collision": {"center": [x, y], "radius": 0.11, "overlapping": false},
+   "sensors": [                                 # nach Index 0–9
+     {"index": 0, "kind": "floor", "value": 100, "origin": [x, y],
+      "direction": null, "distance": null, "hit": null, "ray_end": null, "color": "#ffffff"},
+     {"index": 2, "kind": "distance", "value": 1000, "origin": [x, y],
+      "direction": [dx, dy], "distance": null, "hit": null, "ray_end": [x, y], "color": null}
+   ]},
+ "scene": {…},                                  # Format wie Szenendateien (§3.4, scene_io.scene_to_dict)
+ "walls": [[[x, y], …], …],                     # Randwände als Polygone (leer bei walls=false)
+ "connection": {"client_connected": false,      # Status im Model
+                "tcp": null}}                   # Controller-Metadaten; M9: null
 ```
 
-**Browser → Server** (Aktionen):
+- `hit` und `distance` sind geometrisch und fehlen ohne Treffer. `ray_end` ist
+  der Treffer oder das Ende des Messbereichs.
+- SEN-11/F-31: Liegt ein Distanzsensor in einem Hindernis, gilt
+  `distance = 0.0` und `hit = ray_end = origin`. Die View zeichnet dann keinen
+  Strahl und markiert den Sensor.
+- `walls` liefert die Randwände genau so, wie das Model mit ihnen rechnet. Die
+  View muss keine Wanddicke kennen.
+- `connection.tcp` ist `null`, solange im Webserver kein TCP-Server läuft (M9).
+  Ab M10: `{"host", "port", "peer"}`. Port und Peer gehören nicht ins Model.
 
-| `type` | Felder | Wirkung |
-|--------|--------|---------|
-| `command` | `name` (`drive`/`turn`/`setLeftDriveSpeed`/`setRightDriveSpeed`/`stop`/`setPatternLED`), `args` | gleiche Befehlsschicht wie TCP ⚑ OQ-25 |
-| `move_object` | `id`, `x`, `y` (m, Model-Koordinaten) | Objekt oder Robi (`id: "robot"`) verschieben |
-| `rotate_object` | `id`, `angle` (rad, relativ, um den Formmittelpunkt) | drehen |
-| `remove_object` | `id` | Hindernis bzw. Markierung entfernen |
-| `set_paused` | `paused` | Simulation anhalten/fortsetzen (z. B. beim Ziehen des Robi) |
+**Browser → Server:**
+
+| `type` | Felder (genau diese) | Wirkung |
+|--------|----------------------|---------|
+| `ping` | optional `id` (beliebig) | `pong` mit derselben `id` |
+| `command` | `name`, `args` (Liste, positionsgleich wie TCP) | `drive [v]`, `turn [v]`, `setLeftDriveSpeed [v]`, `setRightDriveSpeed [v]`, `stop []`, `setPatternLED [row, col, on]` über `commands.execute`. Bei verbundenem TCP-Client sind die vier Fahrbefehle und `setPatternLED` gesperrt (`error`), `stop` nicht (UI-12, OQ-25). |
+| `move_object` | `id`, `x`, `y` (m) | Objekt bzw. Robi (`"robot"`, Achsmitte) verschieben |
+| `rotate_object` | `id`, `angle` (rad, relativ) | drehen |
+| `remove_object` | `id` | Hindernis bzw. Markierung entfernen (Robi nicht) |
+| `set_paused` | `paused` (bool) | Pause ein/aus |
 | `reset` | – | Startzustand der Szene |
-| `load_scene` | `name` | vordefinierte Szene laden |
+| `load_scene` | `name` | Szene aus dem Katalog: `"beispiel"` und die Startszene unter ihrem Namen. Keine Dateipfade. |
 
-Ungültige Nachrichten werden verworfen und mit `{"type": "error", "message": …}`
-beantwortet. Die Verbindung bleibt bestehen.
+**Validierung (F-29, ADR-19):** Der Controller prüft nur die Struktur:
+JSON-Objekt, bekannter `type`, fehlende oder zusätzliche Felder, `args` als
+Liste mit passender Länge, `id`/`name` als nicht-leerer Text. `NaN`,
+`Infinity` und `-Infinity` sind schon beim Einlesen ungültig. Die **Werte**
+prüft ausschliesslich das Model: echte, endliche Zahl (`geometry.finite_number`:
+kein `bool`, kein Text, zu grosse Zahlen abgelehnt), Geschwindigkeitsbegrenzung,
+LED-Index und -Zustand, Objekt-IDs. Ungültiges → `error`, die Verbindung
+bleibt, der Zustand bleibt vollständig unverändert. Binärnachrichten werden
+mit `error` beantwortet.
 
 ### 3.4 Szenen-Format (Datei, `scenes/*.json`)
 
@@ -480,12 +518,18 @@ flowchart TB
     Last bis 47 ms. Nach M8.1 liegt er für N = 4 und N = 16 bei ~10,6 ms.
     N = 4 kostet bei gepipelinter Last 20–40 % Durchsatz, ohne Folgen für die
     RobiAPI (performance.md §2.6).
-- **Langsame Browser (F-03, ADR-07):** Jeder WebSocket-Client hat eine
-  Warteschlange der Grösse 1 („latest wins“) und einen eigenen Sender-Task.
-  Der Broadcast legt nur ab (`put_nowait`, ohne `await`). Ein langsamer Client
-  verpasst Zwischenstände, bremst aber niemanden. Bei Sende-Timeout (1 s) oder
-  Fehler wird der Client entfernt. Die Sim-Loop wartet **nie** auf den
-  Broadcast.
+- **Langsame Browser (F-03, ADR-07, umgesetzt in M9 als `web.hub`):** Jeder
+  WebSocket-Client hat einen eigenen Sender-Task mit einem Snapshot-Platz
+  („latest wins“) und einer begrenzten FIFO für direkte Antworten
+  (`pong`/`error`, gehen nie verloren; Überlauf → Client entfernt). Wer
+  veröffentlicht, legt nur ab (ohne `await`). Ein langsamer Client verpasst
+  Zwischenstände, bremst aber niemanden. Bei Sende-Timeout (1 s) oder Fehler
+  wird der Client entfernt und geschlossen. Die Sim-Loop wartet **nie** auf
+  den Broadcast. Getestet mit einem echten, nicht lesenden Socket
+  (`test_slow_browser_does_not_block_others`).
+- **R1 im Web-Controller (M9):** Eine Browser-Nachricht wird vollständig
+  synchron verarbeitet: parsen, OQ-25-Prüfung, Ausführung und Erzeugen des
+  Snapshots ohne `await` dazwischen (`actions.handle_client_message`).
 - **Echtzeit (ENV-08, ADR-04):** Die Sim-Loop misst mit `time.monotonic()`
   die vergangene Zeit und führt so viele Schritte mit festem `dt` aus, wie
   aufgelaufen sind (Akkumulator). Das Model selbst kennt keine Uhr, `dt` wird
@@ -534,17 +578,20 @@ robiemu/
 │   │   │   └── server.py
 │   │   └── web/
 │   │       ├── __init__.py
-│   │       ├── messages.py
+│   │       ├── messages.py     # Vertrag (rein)
+│   │       ├── actions.py      # Aktionen, OQ-25, Szenenkatalog (rein)
+│   │       ├── hub.py          # Zustellung pro Browser (ADR-07)
 │   │       └── app.py
 │   └── view/static/
 │       ├── index.html
 │       ├── css/style.css
-│       └── js/{main,connection,scene_view,panels,interaction}.js
+│       └── js/{main,connection,geometry,scene_view}.js   # M11: panels, interaction
 ├── scenes/                     # vordefinierte Szenen (JSON) ⚑ OQ-19
 ├── benchmarks/                 # Performance-Messskripte, Messszenen, Rohdaten (M8)
 ├── tests/
 │   ├── unit/                   # ergänzende Unit-Tests (Doctests liegen im Code)
-│   ├── integration/            # TCP mit Original-RobiAPI, WebSocket mit TestClient
+│   ├── integration/            # TCP mit Original-RobiAPI, WebSocket mit TestClient, echter Browser (CDP)
+│   ├── view/                   # JS-Unit-Tests (node --test)
 │   ├── e2e/                    # Steuerprogramme gegen laufenden Emulator (langsam)
 │   ├── architecture/           # Abhängigkeitsregeln (Model importiert keine Frameworks)
 │   ├── fixtures/robi_client/   # (geplant) Kopie der Clientbibliothek ⚑ OQ-27; M8 lädt sie aus references/ (ADR-13)
@@ -566,4 +613,4 @@ robiemu/
 | ~~OQ-08~~ Port | `config.tcp_port` | **festgelegt (Prompt 028):** 127.0.0.1:3000, Port 0 = automatisch |
 | ~~OQ-09~~ Kollision | `RobotProfile.collision_center/collision_radius`, `collision.move` | **festgelegt (Prompt 013/015/016), umgesetzt in M4:** Kreis um die Gehäusemitte, umschliesst Kontur und Räder; blockieren, Sollwerte bleiben, kein Tunneln (Bahnprüfung + Bisektion), Herauslösen, Encoder nur bei Bewegung |
 | ~~OQ-14/15~~ Sitzung | `config` + `tcp.session`/`tcp.server` | **festgelegt (Prompt 028), umgesetzt in M8:** zweite Verbindung sofort schliessen, Timeout 60 s (Reset nur bei vollständigen Requests), Sende-Timeout 1 s, Motorstopp + `idle` beim Trennen |
-| OQ-25 manuell vs. TCP | `web.app` | manuelle Fahrbefehle gesperrt, solange TCP verbunden |
+| OQ-25 manuell vs. TCP | `web.actions` | manuelle Fahr- und LED-Befehle gesperrt, solange TCP verbunden; `stop` erlaubt |

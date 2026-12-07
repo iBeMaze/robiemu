@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 from robiemu.model import robot as robot_commands
 from robiemu.model.collision import collision_center, move_in_scene, overlaps
 from robiemu.model.environment import ROBOT_ID, Scene, move_object, obstacle_shapes, remove_object, rotate_object
-from robiemu.model.geometry import Pose, Vec2, normalize_angle
+from robiemu.model.geometry import Pose, Vec2, finite_number, normalize_angle
 from robiemu.model.kinematics import check_time_step, encoder_counts
 from robiemu.model.profiles import ROBI_V4_1
 from robiemu.model.robot import RobotProfile, RobotState
@@ -346,10 +346,20 @@ class Simulation:
         >>> sim = Simulation(_demo_scene()); sim.move_object("robot", 0.5, 0.25)
         >>> sim.state.pose, sim.state.left_wheel_angle
         (Pose(x=0.5, y=0.25, heading=0.0), 0.0)
+
+        F-29: ``bool`` und numerische Texte sind keine Koordinaten; der Zustand bleibt unverändert.
+
+        >>> for args in ((True, 0.5), (0.5, "0.5")):
+        ...     try:
+        ...         sim.move_object("robot", *args)
+        ...     except ValueError as exc:
+        ...         print(exc)
+        x muss eine Zahl sein, erhalten bool: True
+        y muss eine Zahl sein, erhalten str: '0.5'
+        >>> sim.state.pose
+        Pose(x=0.5, y=0.25, heading=0.0)
         """
-        position = Vec2(float(x), float(y))
-        if not position.is_finite():
-            raise ValueError(f"Position muss endlich sein: {position}")
+        position = Vec2(finite_number(x, "x"), finite_number(y, "y"))      # F-29: kein bool, kein Text
         if object_id == ROBOT_ID:
             pose = self._state.pose
             self._state = replace(self._state, pose=Pose(position.x, position.y, pose.heading))
@@ -363,10 +373,13 @@ class Simulation:
         >>> sim = Simulation(_demo_scene()); sim.rotate_object("robot", math.pi / 2)
         >>> round(sim.state.pose.heading, 9) == round(math.pi / 2, 9), sim.state.pose.x
         (True, 0.3)
+        >>> try:
+        ...     sim.rotate_object("robot", "1.0")          # F-29
+        ... except ValueError as exc:
+        ...     print(exc)
+        Winkel muss eine Zahl sein, erhalten str: '1.0'
         """
-        angle = float(angle)
-        if not math.isfinite(angle):
-            raise ValueError(f"Winkel muss endlich sein: {angle}")
+        angle = finite_number(angle, "Winkel")                              # F-29
         if object_id == ROBOT_ID:
             pose = self._state.pose
             self._state = replace(self._state, pose=Pose(pose.x, pose.y, normalize_angle(pose.heading + angle)))

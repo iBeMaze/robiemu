@@ -251,3 +251,37 @@ def net() -> SimpleNamespace:
 def robi_reference_check() -> Callable[[], tuple[str, str] | None]:
     """Prüffunktion für die Referenzdateien (für ``test_reference_files.py``)."""
     return reference_problem
+
+
+# --------------------------------------------------------------------------- Web: echter uvicorn-Server (M9)
+
+
+@pytest.fixture
+def web_server() -> Iterator[Callable[[Any], int]]:
+    """Startet eine ASGI-App in einem echten uvicorn-Server (eigener Thread, freier Port).
+
+    Liefert eine Fabrik ``start(app) -> port``. Alle Server werden am Testende
+    kontrolliert beendet; ein hängender Server lässt den Test fehlschlagen.
+    """
+    import uvicorn
+
+    started: list[tuple[Any, threading.Thread]] = []
+
+    def start(app: Any) -> int:
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", ws_ping_interval=None)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True, name="uvicorn-test")
+        thread.start()
+        started.append((server, thread))
+        deadline = time.monotonic() + 10
+        while not server.started:
+            assert thread.is_alive() and time.monotonic() < deadline, "uvicorn nicht gestartet"
+            time.sleep(0.01)
+        return server.servers[0].sockets[0].getsockname()[1]
+
+    yield start
+    for server, _ in started:
+        server.should_exit = True
+    for _, thread in started:
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "uvicorn wurde nicht beendet"

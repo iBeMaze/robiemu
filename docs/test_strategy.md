@@ -181,6 +181,37 @@ robi_api.md §2.2).
 - **Client-Menge während des Broadcasts ändern (R3):** WebSocket-Verbindungen
   während laufender Broadcasts auf- und abbauen → keine Ausnahme.
 
+**Umsetzung (M9, Prompt 031):** `tests/integration/test_web_app.py`
+- HTTP: `/`, alle statischen Dateien und jeder in `index.html` bzw. per
+  JS-`import` referenzierte Pfad; 404 für Unbekanntes.
+- WebSocket: `hello` → vollständiger Snapshot; `ping`/`pong` unverändert.
+- Vertragstest aller Snapshot-Felder und -Typen; Sensorwerte und Trefferpunkte
+  exakt wie im Model; Geometrie in Weltkoordinaten (auch gedreht); SEN-11;
+  Randwände gemäss `arena.walls`.
+- Alle Aktionen über die gemeinsame Befehlsschicht; `load_scene` nur aus dem
+  Katalog (Pfade abgelehnt), Startszene aus `--scene`.
+- OQ-25: Fahrbefehle und (seit Prompt 037) `setPatternLED` bei verbundenem
+  TCP-Client abgelehnt, LED-Zustand des Steuerprogramms unverändert; `stop`
+  und übrige Aktionen inkl. Szenenwechsel erlaubt; spätere TCP-Befehle wirken
+  weiter; nach dem Trennen sind Fahr- und LED-Befehle wieder erlaubt
+  (`test_lock_ends_when_tcp_client_disconnects`). Mutationsprobe W18
+  (`SetPatternLED` aus der Sperrliste entfernt): 4 failed.
+- Mehrere Browser sehen denselben Zustand; Fehler nur an den Absender;
+  Trennen und Neuverbinden.
+- 38 ungültige Nachrichten (JSON, Typen, `bool`, Texte, NaN, Infinity, 1e999,
+  400-stellige Zahl, LED, IDs, fehlende/zusätzliche Felder) → `error`,
+  Verbindung bleibt, Zustand **unverändert** (Snapshot-Vergleich); Binärframe;
+  keine Teiländerung bei gültigem x und ungültigem y (F-29).
+- Langsamer Browser: echter uvicorn-Server, ein roher Socket, der nach dem
+  Handshake nichts liest. Der zweite Browser bleibt unter 0,25 s Latenz, der
+  langsame wird nach dem Sende-Timeout entfernt.
+- `receive_json` mit Timeout: Fehlende Nachrichten lassen den Test
+  fehlschlagen statt ihn hängen zu lassen (Lehre aus Mutationen W3/W9/W11).
+  Alle WebSocket-Empfänge der Tests haben einen Timeout (5 s): `receive_json`,
+  `recv(timeout=5)` des `websockets`-Clients und seit Prompt 036 auch der rohe
+  Socket des Slow-Client-Tests (`settimeout` vor dem Handshake). In Prompt 036
+  wurden W3/W9/W11 wiederholt: je 1 failed nach ~5 s, kein Hänger.
+
 ## 5. View
 
 Die View enthält keine Physik (ADR-07). Ihre Korrektheit hängt am
@@ -198,6 +229,43 @@ Die View enthält keine Physik (ADR-07). Ihre Korrektheit hängt am
   8. Die GUI bleibt flüssig, während ein Programm mit Polling ohne Pause läuft (KOMP-05).
 - **Optional:** kleine JS-Unit-Tests reiner Hilfsfunktionen (z. B. Formatierung)
   mit `node --test`, falls Node verfügbar ist. Kein npm-Build.
+  **Umgesetzt in M9:** `tests/view/geometry.test.mjs` (8 Tests), über pytest
+  (`tests/view/test_view_js.py`, Skip ohne Node).
+- **Echter Browsertest (M9):** `tests/integration/test_browser_view.py` startet
+  Chromium headless (DevTools-Protokoll, `tests/integration/cdp.py`) gegen
+  einen echten uvicorn-Server. Geprüft: Anzahl und Farben der SVG-Elemente,
+  Stapelreihenfolge, Strahlen und Treffer exakt aus dem Snapshot, Geometrie
+  gespiegelt und Beschriftungen nicht gespiegelt (CTM), Reaktion auf Aktionen
+  inkl. SEN-11 und Fehleranzeige, keine Konsolenfehler und Ausnahmen, Layout
+  bei 1920×1080, 1280×800, 900×900, 420×860 (kein horizontales Scrollen,
+  Seitenverhältnis des Felds). Ohne Chromium übersprungen. Screenshots mit
+  `ROBIEMU_SCREENSHOT_DIR=…`. Ersetzt **nicht** die manuelle Checkliste
+  durch den Benutzer.
+  Chromium erhält `TMPDIR` im temporären Profil, damit sein
+  Singleton-Verzeichnis nach dem Beenden nicht in `/tmp` liegen bleibt
+  (Prompt 036); der Test hinterlässt weder Prozesse noch Dateien.
+
+### 5.1 Manuelle Abnahme M9 durch den Benutzer
+
+> **Manuelle Abnahme durch den Benutzer, kein KI-generiertes Testergebnis.**
+> Der Benutzer hat die visuelle Abnahme von M9 am **07.12.2026** persönlich
+> im Browser (http://127.0.0.1:8000/) durchgeführt und gemeldet, dass alle
+> Prüfpunkte erfüllt sind (Quelle: Prompt 036 im Prompt-Tagebuch):
+>
+> - [x] Spielfeld vollständig und unverzerrt dargestellt
+> - [x] Roboterkontur und Räder korrekt dargestellt
+> - [x] Fahrtrichtung eindeutig erkennbar
+> - [x] Grüne Bodenmarkierungen sichtbar
+> - [x] Violette Hindernisse sichtbar
+> - [x] Alle zehn Sensorpositionen korrekt dargestellt
+> - [x] Sensorstrahlen enden plausibel
+> - [x] Layout bei unterschiedlichen Fenstergrössen verwendbar
+> - [x] Keine Fehler in der Browser-Konsole
+> - [x] WebSocket-Verbindungsstatus korrekt
+
+Nicht Teil dieser Abnahme (noch nicht implementiert): Punkte 3–8 der
+allgemeinen Checkliste oben (TCP-Status `in use`, LEDs, Ziehen/Drehen per
+Maus, Reset-Knopf, flüssige GUI unter Polling). Sie folgen mit M10/M11.
 
 ## 6. End-to-End (Abnahme, TST-04)
 

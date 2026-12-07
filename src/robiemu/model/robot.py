@@ -19,12 +19,11 @@ Konventionen:
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from robiemu.model.characteristics import DistanceCharacteristic, FloorCharacteristic
-from robiemu.model.geometry import EPS, Polygon, Pose, Vec2, contains, max_distance
+from robiemu.model.geometry import EPS, Polygon, Pose, Vec2, contains, finite_number, max_distance
 
 MAX_COMMAND = 100
 LED_ROWS = 4
@@ -43,17 +42,20 @@ class SensorKind(Enum):
 
 
 def _require_finite(**values: float) -> None:
-    """Wirft ``ValueError``, falls ein Wert nicht endlich ist.
+    """Wirft ``ValueError``, falls ein Wert keine echte, endliche Zahl ist (:func:`finite_number`).
 
     >>> _require_finite(a=1.0, b=-2.0)
     >>> _require_finite(a=float("nan"))
     Traceback (most recent call last):
     ...
     ValueError: a muss endlich sein: nan
+    >>> _require_finite(speed=10**400)                 # vorher OverflowError
+    Traceback (most recent call last):
+    ...
+    ValueError: speed muss endlich sein: Zahl zu gross
     """
     for name, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise ValueError(f"{name} muss endlich sein: {value}")
+        finite_number(value, name)
 
 
 @dataclass(frozen=True)

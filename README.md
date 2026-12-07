@@ -3,11 +3,13 @@
 Emulator für den Schulroboter **Robi** – Projektarbeit im OST-Modul
 *AI-Assisted Programming*.
 
-> **Status:** M0–M8 abgeschlossen (Gerüst, Simulation, Befehlsschicht,
-> TCP-Protokoll, TCP-Server headless inkl. Optimierung M8.1). NFR-02 ist
-> erfüllt (siehe [`docs/performance.md`](docs/performance.md)). Die
-> Weboberfläche zeigt die Simulation erst ab M9 (siehe
-> [`docs/implementation_plan.md`](docs/implementation_plan.md)).
+> **Status:** M0–M9 umgesetzt (Gerüst, Simulation, Befehlsschicht,
+> TCP-Protokoll, TCP-Server headless inkl. Optimierung M8.1, Web-Controller
+> mit SVG-Darstellung). NFR-02 ist erfüllt (siehe
+> [`docs/performance.md`](docs/performance.md)). Im Webserver laufen
+> Echtzeit-Simulation und TCP-Server erst ab M10: Der Browser zeigt in M9 den
+> Zustand der gemeinsamen Simulation, der Robi bewegt sich aber noch nicht
+> (siehe [`docs/implementation_plan.md`](docs/implementation_plan.md)).
 
 ## Architektur in Kürze
 
@@ -32,14 +34,15 @@ robiemu/
 │   ├── realtime.py              # fester Zeitschritt gegen die Wanduhr
 │   ├── model/                   # Simulation: Geometrie, Szene, Robot, Kinematik, Kollision, Sensoren, Fassade
 │   ├── controller/
-│   │   ├── web/                 # FastAPI-App, WebSocket, Nachrichten
+│   │   ├── web/                 # FastAPI-App, WebSocket-Vertrag, Aktionen, Zustellung an Browser (M9)
 │   │   └── tcp/                 # Protokoll, Sitzung, asyncio-TCP-Server (M7/M8)
-│   └── view/static/             # index.html, css/, js/
+│   └── view/static/             # index.html, css/, js/ (SVG-Spielfeld, M9)
 ├── examples/headless_demo.py   # Simulation ohne Webserver (M6)
 ├── benchmarks/                  # TCP-Performance-Messung (M8), Messszenen, Rohdaten
 ├── tests/
 │   ├── architecture/            # Abhängigkeitsregeln, Doctest-Pflicht
-│   ├── integration/             # Webserver, WebSocket, Programmstart, TCP-Server mit Original-RobiAPI
+│   ├── integration/             # Webserver, WebSocket, echter Browser (Chromium), TCP-Server mit Original-RobiAPI
+│   ├── view/                    # JS-Unit-Tests der View (node --test, optional)
 │   └── test_prompt_diary_hook.py
 ├── docs/                        # Anforderungen, Architektur, ADRs, Kollisionsmodell, Pläne, Prompt-Tagebuch
 └── .claude/                     # Hook für das Prompt-Tagebuch
@@ -63,9 +66,24 @@ python -m robiemu --http-port 9000   # anderer Port
 python -m robiemu --help             # alle Optionen
 ```
 
-Beenden mit `Ctrl+C`. Auf der Startseite zeigt das Panel „Verbindung zum
-Server“, ob die WebSocket-Verbindung steht („verbunden“), welche
-Server-Version läuft und wie lange ein Ping hin und zurück dauert.
+Beenden mit `Ctrl+C`. Die Startseite zeigt (M9):
+
+- das **Spielfeld** als SVG: Randwände, grüne Bodenmarkierungen, lila
+  Hindernisse, den Robi mit Rädern, Fahrtrichtungspfeil, Kollisionskreis,
+  den 2 Bodensensoren (Quadrate in der gemessenen Bodenfarbe) und den 8
+  Distanzsensoren mit Strahlen bis zum Trefferpunkt (roter Punkt) bzw.
+  gestrichelt bis zum Ende des Messbereichs. Ein Distanzsensor in einem
+  Hindernis wird rot markiert und hat keinen Strahl (SEN-11).
+- in der Kopfzeile den Status der **WebSocket**-Verbindung und des
+  **TCP-Servers** („nicht gestartet“: Im Webserver läuft er erst ab M10).
+- rechts Szene, Simulationszeit, Pose, Motoren und Kollisionsstatus sowie
+  Server-Version, Ping und den letzten Fehler. Sensor-Tabelle, LEDs und
+  Bedienelemente folgen in M11.
+
+Mit `--scene datei.json` startet eine eigene Szene. Ohne Bedienelemente
+(M11) lassen sich Aktionen in der Browserkonsole testen, z. B.
+`robiemu.send({type: "move_object", id: "robot", x: 1.0, y: 0.4})` oder
+`robiemu.send({type: "reset"})` (Vertrag: `docs/architecture.md` §3.3).
 
 ## TCP-Server headless starten (M8) und mit der RobiAPI testen
 

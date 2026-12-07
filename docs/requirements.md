@@ -23,6 +23,9 @@
 > Prompt 029: M8.1 (Sensor-Cache, exakte Vorfilter, F-20, F-30), R4 N = 4,
 > OQ-27 entschieden. NFR-02 **erfüllt**, M8 abgeschlossen. Korrektur: Die
 > M8-Messwerte entstanden unter Fremdlast (performance.md §1).
+> Prompt 031: M9 (Web-Controller, WebSocket-Vertrag, SVG-Darstellung).
+> OQ-25 entschieden (UI-12), in Prompt 037 um die Sperre von `setPatternLED` ergänzt. F-29 behoben (strikte Zahlen im Model). UI-01,
+> UI-02 und UI-09 umgesetzt, UI-04 teilweise (Status, Port ab M10).
 > Anforderungen, die von offenen Fragen abhängen, sind unter „Bezug“
 > markiert. Siehe [`open_questions.md`](open_questions.md). Details zur
 > Schnittstelle stehen in [`robi_api.md`](robi_api.md).
@@ -187,17 +190,18 @@ oder sehr naheliegend aus Quellen) · **O** = optional / Erweiterung
 
 | ID | Typ | Anforderung | Quelle | Bezug |
 |----|-----|-------------|--------|-------|
-| UI-01 | E | Grafische Darstellung des Robi und der Umgebung (Bodenmarkierungen grün, Hindernisse lila). | AUF | OQ-17 |
-| UI-02 | A | Der Robi wird mit Position, Orientierung, Rädern und Sensoren dargestellt. Die Fahrtrichtung ist erkennbar. | AUF Screenshot | |
+| UI-01 | E | Grafische Darstellung des Robi und der Umgebung (Bodenmarkierungen grün, Hindernisse lila). **Umgesetzt in M9** (SVG, Farben aus der Szene, Stapelreihenfolge der Markierungen, Randwände gemäss `arena.walls`). | AUF | OQ-17 |
+| UI-02 | A | Der Robi wird mit Position, Orientierung, Rädern und Sensoren dargestellt. Die Fahrtrichtung ist erkennbar. **Umgesetzt in M9** (Kontur, 2 Räder, Richtungspfeil, 2 Boden- und 8 Distanzsensoren mit Nummer, Kollisionskreis). | AUF Screenshot | |
 | UI-03 | E | Die aktuellen Sensorwerte werden angezeigt. | AUF Anf. 3 | OQ-21 |
-| UI-04 | A | Verbindungszustand (z. B. `idle` / `in use`) und Port werden angezeigt. | AUF Screenshot, DOC1 | |
+| UI-04 | A | Verbindungszustand (z. B. `idle` / `in use`) und Port werden angezeigt. **M9:** Status in der Kopfzeile; solange im Webserver kein TCP-Server läuft, steht dort „TCP-Server nicht gestartet“ (Port und Peer ab M10). | AUF Screenshot, DOC1 | |
 | UI-05 | A | Robi und Objekte lassen sich mit der Maus verschieben und drehen (Startposition einrichten). | DOC1, DOC4 §2.2.3, AUF Screenshot (Griffe) | OQ-20 |
 | UI-06 | A | Die Simulation lässt sich in den Ausgangszustand zurücksetzen. | DOC4 §2.2.2 (Quickload, Analogie) | OQ-20 |
 | UI-07 | A | Der Zustand der Pattern-LEDs wird angezeigt. | LED-04 | OQ-11 |
 | UI-08 | O | Die gefahrene Spur (Trail) wird angezeigt. | DOC1, SIM `TrailsEnabled` | OQ-20 |
-| UI-09 | O | Sensorstrahlen werden angezeigt. | DOC4 §2.2.1, SIM `ShowSensorLines` | OQ-20 |
+| UI-09 | O | Sensorstrahlen werden angezeigt. **Umgesetzt in M9:** bis zum geometrischen Trefferpunkt bzw. Ende des Messbereichs; Sensor im Hindernis ohne Strahl, rot markiert (SEN-11). | DOC4 §2.2.1, SIM `ShowSensorLines` | OQ-20 |
 | UI-10 | O | Aktuelle Motorgeschwindigkeiten und Encoder-Stände werden angezeigt. | ENC-02 | OQ-10 |
 | UI-11 | A | Die GUI bleibt bedienbar, während ein Steuerprogramm verbunden ist. | KOMP-05 | NFR-02 |
+| UI-12 | E | Solange ein TCP-Client verbunden ist, hat das Steuerprogramm die Hoheit über Motoren und Pattern-LEDs: Die manuellen Befehle `drive`, `turn`, `setLeftDriveSpeed`, `setRightDriveSpeed` und `setPatternLED` aus dem Web-UI sind gesperrt (serverseitig, ohne `await` zwischen Statusprüfung und Ausführung, R1). `stop` ist jederzeit erlaubt, setzt nur die aktuellen Motorbefehle zurück und sperrt spätere TCP-Befehle nicht. Sensorabfragen (Snapshot), Szenenbearbeitung, Positionieren des Robi, Pause, Reset und Szenenwechsel bleiben erlaubt. Die Sperre endet mit der Verbindung. **Umgesetzt in M9.** | Entscheide Prompt 031 und 037 | OQ-25 |
 
 ---
 

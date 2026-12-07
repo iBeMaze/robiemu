@@ -295,6 +295,19 @@ Status: `offen` · `geklärt (Prompt NNN)` · `verworfen`
   hat Vorrang?
   *Vorschlag:* Manuelle Fahrbefehle sind gesperrt, solange ein TCP-Client
   verbunden ist. Szenen-Aktionen (Hindernis entfernen usw.) bleiben erlaubt.
+  Status: **geklärt (Prompt 031)**: Gesperrt sind `drive`, `turn`,
+  `setLeftDriveSpeed` und `setRightDriveSpeed`, serverseitig und ohne `await`
+  zwischen Prüfung und Ausführung (R1). `stop` bleibt jederzeit erlaubt und
+  setzt nur die aktuellen Motorbefehle zurück, keine dauerhafte
+  Not-Stopp-Verriegelung. Szenenbearbeitung, Positionieren, Pause und Reset
+  bleiben möglich. UI-12, M9.
+  **Ergänzt (Prompt 037):** Das Steuerprogramm hat während der Verbindung
+  die Hoheit über Motoren **und Pattern-LEDs**. Manuelle `setPatternLED`
+  aus dem Web-UI sind deshalb ebenfalls gesperrt. Die frühere Auslegung der
+  KI („`setPatternLED` bleibt erlaubt“) ist damit ersetzt. Weiterhin erlaubt:
+  `stop`, Sensorabfragen (Sensorwerte stehen in jedem Snapshot),
+  Szenenbearbeitung, Positionieren des Robi, Pause, Reset und Szenenwechsel.
+  Die Sperre endet mit der Verbindung (kein Latch).
 - **OQ-26 – Robi ziehen während eines Programms:** Soll der Robi während des
   Ziehens angehalten werden, wie in RobiSim3D („markierter Robi bewegt sich
   nicht“, DOC4 §2.2.3)?

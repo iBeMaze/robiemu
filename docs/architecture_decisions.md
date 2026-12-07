@@ -25,6 +25,8 @@
 | ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | **festgelegt** (Prompt 025), umgesetzt in M7b |
 | ADR-17 | Eine Runtime für headless (M8) und Webapp (M10) | vorgeschlagen (Prompt 028), umgesetzt in M8 |
 | ADR-18 | Zustandsabhängiger Sensor-Cache in der Fassade | vorgegeben (Prompt 029), umgesetzt in M8.1 |
+| ADR-19 | WebSocket-Vertrag: Struktur im Controller, Werte im Model; Szenenkatalog | vorgeschlagen und umgesetzt in M9 (Prompt 031) |
+| ADR-20 | Manuelle Fahr- und LED-Befehle gesperrt bei verbundenem TCP-Client (OQ-25) | **festgelegt** (Prompt 031, ergänzt Prompt 037), umgesetzt in M9 |
 
 ---
 
@@ -148,6 +150,12 @@
 - **Zustellung (F-03):** Pro Client eine Warteschlange der Grösse 1
   („latest wins“) mit eigenem Sender-Task und Sende-Timeout von 1 s. Der
   Broadcast blockiert nie, langsame Clients verpassen nur Zwischenstände.
+  **Umgesetzt in M9** (`controller/web/hub.py`, Prompt 031): Zusätzlich zum
+  Snapshot-Platz gibt es pro Client eine begrenzte FIFO für direkte Antworten
+  (`pong`, `error`), weil diese nicht durch einen neueren Snapshot ersetzt
+  werden dürfen. Antworten gehen vor dem Snapshot. In M9 wird nur nach
+  Aktionen veröffentlicht; der periodische Broadcast (M10) benutzt denselben
+  `publish()`.
 - **Konsequenzen:** Die Grösse des Snapshots wächst mit der Szene. Sollte
   das je relevant werden, wird die statische Szene nur bei Änderungen
   gesendet. Pro Browser gibt es einen Task mehr; das ist bei wenigen lokalen
@@ -445,3 +453,48 @@
     Messung.
   - Der Broadcast in M10 nutzt dieselben Messungen.
   - Ergebnis: Neuberechnung 128–166 µs, Treffer 0,3 µs (performance.md §2.3).
+
+## ADR-19 – WebSocket-Vertrag: Struktur im Controller, Werte im Model
+
+- **Kontext:** M9 braucht einen Vertrag für Snapshots und Browser-Aktionen.
+  F-29 verlangt strikte Zahlen. Vorgabe Prompt 031: keine doppelte
+  Geschwindigkeitsbegrenzung oder LED-Bereichslogik, keine Dateipfade aus
+  Client-Nachrichten.
+- **Entscheidung:**
+  - `web.messages` prüft nur die **Struktur** (Typ, genaue Felder, `args`-Länge,
+    Texte) und lehnt `NaN`/`Infinity` beim Einlesen ab. Die **Werte** gehen
+    unverändert an Befehlsschicht und Model, das sie prüft
+    (`geometry.finite_number`, `clamp_speed`, LED-Prüfung, Objekt-IDs).
+  - Der Snapshot übernimmt für die Szene das Format der Szenendateien
+    (`scene_io.scene_to_dict`) und ergänzt die Randwände als Polygone.
+    TCP-Metadaten (`connection.tcp`) liefert der Controller, nicht das Model.
+  - `command.args` sind positionsgleich wie im TCP-Protokoll.
+  - `load_scene` wählt nur aus einem Katalog bekannter Szenen (Beispielszene,
+    Startszene). Die vollständige Szenenauswahl folgt in M12.
+- **Begründung:** Eine Quelle der Wahrheit für Wertebereiche (DRY), gleiche
+  Regeln für TCP und Web. Das Szenenformat ist schon validiert und dokumentiert.
+  Die View braucht keine Model-Konstanten (z. B. Wanddicke).
+- **Alternativen:** JSON-Schema-Validierung inkl. Wertebereichen (doppelte
+  Logik); Szene in eigenem Snapshot-Format (zweites Format); Szenen per
+  Dateipfad laden (unsicher).
+- **Konsequenzen:** Fehlermeldungen zu Werten kommen aus dem Model
+  (z. B. „x muss eine Zahl sein, erhalten bool: True“). Der Snapshot wächst mit
+  der Szene (Beispielszene ≈ 3,5 kB).
+
+## ADR-20 – Manuelle Fahr- und LED-Befehle gesperrt bei verbundenem TCP-Client (OQ-25)
+
+- **Kontext:** Web-UI und Steuerprogramm steuern dieselbe Simulation.
+- **Entscheidung (Prompt 031):** Solange ein TCP-Client verbunden ist, lehnt
+  der Web-Controller `drive`, `turn`, `setLeftDriveSpeed` und
+  `setRightDriveSpeed` mit `error` ab. `stop` ist immer erlaubt und setzt nur
+  die aktuellen Motorbefehle zurück (keine dauerhafte Not-Stopp-Sperre).
+  Szenenbearbeitung, Positionieren, Pause, Reset und Szenenwechsel bleiben
+  erlaubt. Prüfung und Ausführung ohne `await` dazwischen (R1).
+- **Ergänzung (Prompt 037):** Auch `setPatternLED` ist gesperrt. Gesperrte
+  Befehle: `web.actions.TCP_OWNED_COMMANDS`. Die Sperre gilt nur, solange
+  der Client verbunden ist.
+- **Begründung:** Das Programm hat während der Verbindung die Hoheit über
+  Motoren und Pattern-LEDs; der Benutzer kann jederzeit anhalten und die
+  Szene einrichten.
+- **Konsequenzen:** Die Sperre liegt serverseitig in `web.actions`; die View
+  (M11) kann die Fahrsteuerung zusätzlich ausgrauen, entscheidet aber nichts.

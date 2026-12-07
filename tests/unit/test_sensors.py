@@ -309,11 +309,11 @@ def test_box_prefilter_gives_identical_results() -> None:
     import random
 
     from robiemu.model.environment import example_scene, obstacle_shapes
-    from robiemu.model.geometry import EPS, Circle, Vec2, bounding_box, unit_vector
+    from robiemu.model.geometry import EPS, Circle, Vec2, hit_box, unit_vector
     from robiemu.model.sensors import nearest_hit
 
     shapes = obstacle_shapes(example_scene())
-    boxes = tuple(bounding_box(s) for s in shapes)
+    boxes = tuple(hit_box(s) for s in shapes)
     rng = random.Random(8)
     points = [Vec2(rng.uniform(-0.2, 2.2), rng.uniform(-0.2, 1.7)) for _ in range(3000)]
     for shape in shapes:                                       # Rand- und Eckpunkte gezielt
@@ -334,11 +334,11 @@ def test_box_prefilter_gives_identical_results() -> None:
 def test_ray_box_prefilter_keeps_grazing_and_tangent_hits() -> None:
     """Strahlen, die Ecken streifen oder Kreise tangential berühren, und Treffer genau bei max_range."""
     from robiemu.model.environment import example_scene, obstacle_shapes
-    from robiemu.model.geometry import EPS, Circle, Vec2, bounding_box
+    from robiemu.model.geometry import EPS, Circle, Vec2, hit_box
     from robiemu.model.sensors import nearest_hit
 
     shapes = obstacle_shapes(example_scene())
-    boxes = tuple(bounding_box(s) for s in shapes)
+    boxes = tuple(hit_box(s) for s in shapes)
     cases = []
     for shape in shapes:
         if isinstance(shape, Circle):
@@ -398,7 +398,7 @@ def test_prefilters_identical_for_rotated_shapes_edges_and_vertices() -> None:
     import math
     import random
 
-    from robiemu.model.geometry import EPS, Circle, Polygon, Vec2, bounding_box, unit_vector
+    from robiemu.model.geometry import EPS, Circle, Polygon, Vec2, hit_box, unit_vector
     from robiemu.model.sensors import nearest_hit
 
     rng = random.Random(30)
@@ -409,7 +409,7 @@ def test_prefilters_identical_for_rotated_shapes_edges_and_vertices() -> None:
             Polygon(tuple(center + c.rotated(angle) for c in corners)),
             Circle(center + unit_vector(angle) * 0.25, rng.uniform(0.02, 0.1)),
         )
-        boxes = tuple(bounding_box(s) for s in shapes)
+        boxes = tuple(hit_box(s) for s in shapes)
         cases = []
         for a, b in shapes[0].edges():
             along = (b - a).normalized()
@@ -431,3 +431,96 @@ def test_prefilters_identical_for_rotated_shapes_edges_and_vertices() -> None:
             for max_range in (0.1, 0.2, 1.0):
                 expected = _reference_nearest_hit(origin, direction, shapes, max_range)
                 assert nearest_hit(origin, direction, shapes, max_range, boxes) == expected, (origin, direction)
+
+
+# --------------------------------------------------------------------------- F-34: Vorfilter und Treffertoleranzen
+
+
+def test_f34_counterexample_small_circle_is_hit_like_reference() -> None:
+    """Review-Gegenbeispiel: r = 1e-5 m, Mittelpunkt (0.5, 0), Ursprung (0, 2e-5), Richtung (1, 0), Bereich 1 m."""
+    from robiemu.model.geometry import Circle, Vec2
+    from robiemu.model.sensors import nearest_hit
+
+    shapes = (Circle(Vec2(0.5, 0.0), 1e-5),)
+    origin, direction = Vec2(0.0, 2e-5), Vec2(1.0, 0.0)
+    expected = _reference_nearest_hit(origin, direction, shapes, 1.0)
+    assert expected == 0.5                                     # das Raycasting akzeptiert den Treffer
+    assert nearest_hit(origin, direction, shapes, 1.0) == expected
+
+
+def test_f34_small_circles_near_tolerance_boundary() -> None:
+    """Kreise von 1e-7 bis 1 m, Strahlen um die Toleranzgrenze √(r² + EPS) herum, schräg und achsparallel."""
+    import math
+    import random
+
+    from robiemu.model.geometry import EPS, Circle, Vec2, hit_box, unit_vector
+    from robiemu.model.sensors import nearest_hit
+
+    rng = random.Random(34)
+    accepted = 0
+    for radius in (1e-7, 1e-6, 1e-5, 3e-5, 1e-4, 1e-3, 0.05, 1.0):
+        limit = math.sqrt(radius * radius + EPS)
+        for _ in range(60):
+            center = Vec2(rng.uniform(0.2, 1.8), rng.uniform(0.2, 1.3))
+            angle = rng.choice([0.0, math.pi / 2, rng.uniform(-math.pi, math.pi)])
+            direction = unit_vector(angle)
+            normal = Vec2(-direction.y, direction.x)
+            offset = limit * rng.choice([0.5, 0.9, 0.999, 0.99999, 1.0, 1.00001, 1.01])
+            distance = rng.uniform(0.05, 0.9)
+            origin = center - direction * distance + normal * offset * rng.choice([-1.0, 1.0])
+            shapes = (Circle(center, radius),)
+            for max_range in (distance - 2e-5, distance, 1.0):
+                expected = _reference_nearest_hit(origin, direction, shapes, max_range)
+                accepted += expected is not None
+                assert nearest_hit(origin, direction, shapes, max_range, (hit_box(shapes[0]),)) == expected, (
+                    radius, origin, direction, max_range)
+    assert accepted > 100                                      # die Grenzfälle enthalten tatsächlich Treffer
+
+
+def test_f34_long_polygon_edges_hits_beyond_vertex() -> None:
+    """Kantenlängen bis 4000 m: Treffer bis EPS · Kantenlänge hinter einer Ecke gehen nicht verloren."""
+    import random
+
+    from robiemu.model.geometry import EPS, Polygon, Vec2, hit_box, rectangle, rotate_shape
+    from robiemu.model.sensors import nearest_hit
+
+    rng = random.Random(341)
+    accepted = 0
+    for length in (1.0, 50.0, 1000.0, 4000.0):
+        for _ in range(40):
+            shape = rotate_shape(rectangle(0.0, 0.0, length, 1.0), rng.choice([0.0, rng.uniform(-3, 3)]), Vec2(0, 0))
+            corners = shape.vertices
+            for i, corner in enumerate(corners):
+                edge = corners[(i + 1) % len(corners)] - corner
+                along = edge.normalized()
+                for factor in (0.25, 0.5, 0.9, 1.0, 1.5, 3.0):
+                    beyond = corner - along * (EPS * edge.length() * factor)      # hinter der Ecke
+                    normal = Vec2(-along.y, along.x)
+                    for sign in (1.0, -1.0):
+                        origin = beyond + normal * (0.5 * sign)
+                        direction = normal * -sign
+                        shapes: tuple[Polygon, ...] = (shape,)
+                        expected = _reference_nearest_hit(origin, direction, shapes, 1.0)
+                        accepted += expected is not None
+                        assert nearest_hit(origin, direction, shapes, 1.0, (hit_box(shape),)) == expected
+    assert accepted > 100
+
+
+def test_f34_nearly_parallel_rays_along_long_edges() -> None:
+    """Fast parallele Strahlen (Nenner knapp über EPS, kollinearer Zweig) entlang langer Kanten."""
+    import math
+    import random
+
+    from robiemu.model.geometry import EPS, Vec2, hit_box, rectangle, unit_vector
+    from robiemu.model.sensors import nearest_hit
+
+    rng = random.Random(342)
+    for length in (1.0, 100.0, 2000.0):
+        shape = rectangle(0.0, 0.0, length, 1.0)
+        for _ in range(300):
+            tilt = rng.choice([0.0, 0.5, 0.99, 1.01, 2.0, 10.0]) * EPS / length * rng.choice([-1, 1])
+            direction = unit_vector(math.pi + tilt)              # entlang der Unterkante nach links
+            origin = Vec2(length + rng.uniform(-0.5, 0.5), rng.uniform(-3, 3) * EPS)
+            for max_range in (0.2, 1.0, length + 1.0):
+                expected = _reference_nearest_hit(origin, direction, (shape,), max_range)
+                assert nearest_hit(origin, direction, (shape,), max_range, (hit_box(shape),)) == expected

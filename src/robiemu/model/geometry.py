@@ -30,6 +30,38 @@ EPS = 1e-9
 """Toleranz für geometrische Vergleiche (in m bzw. m²)."""
 
 
+def finite_number(value: object, name: str) -> float:
+    """Prüft, dass ``value`` eine echte, endliche Zahl ist, und liefert sie als ``float`` (F-29).
+
+    ``bool`` und Texte (auch numerische wie ``"0.5"``) sind keine Zahlen. Zu
+    grosse Ganzzahlen, z. B. aus langen JSON-Literalen, werden mit
+    ``ValueError`` abgelehnt statt mit ``OverflowError``.
+
+    >>> finite_number(2, "x"), finite_number(-0.5, "x")
+    (2.0, -0.5)
+    >>> for bad in (True, "0.5", None, float("nan"), float("inf"), 10**400):
+    ...     try:
+    ...         finite_number(bad, "x")
+    ...     except ValueError as exc:
+    ...         print(exc)
+    x muss eine Zahl sein, erhalten bool: True
+    x muss eine Zahl sein, erhalten str: '0.5'
+    x muss eine Zahl sein, erhalten NoneType: None
+    x muss endlich sein: nan
+    x muss endlich sein: inf
+    x muss endlich sein: Zahl zu gross
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} muss eine Zahl sein, erhalten {type(value).__name__}: {value!r}")
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{name} muss endlich sein: Zahl zu gross") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name} muss endlich sein: {number}")
+    return number
+
+
 @dataclass(frozen=True, slots=True)
 class Vec2:
     """Zweidimensionaler Vektor bzw. Punkt (Komponenten in m).
@@ -607,10 +639,52 @@ def in_box(point: Vec2, box: Box) -> bool:
 
 
 BOX_MARGIN = 1e-6
-"""Sicherheitsrand (m) des Strahl-Box-Vorfilters. Er ist viel grösser als die
-Treffertoleranzen von ``ray_segment_distance`` (≈ EPS · Kantenlänge) und
-``ray_circle_distance`` (Tangente ≈ EPS / (2 r)). Der Vorfilter verwirft deshalb
-nie eine Form, die einen Treffer liefern würde."""
+"""Zusätzlicher Sicherheitsrand (m) des Strahl-Box-Vorfilters für Rundungsfehler.
+
+Die Treffertoleranzen des Raycastings selbst deckt :func:`hit_tolerance` pro
+Form ab (F-34). Ein fester Rand allein reicht nicht: Bei einem Kreis mit
+r = 1e-5 m akzeptiert ``ray_circle_distance`` Strahlen bis 3,3e-5 m vom
+Mittelpunkt, bei einer Polygonkante von 4000 m liegt ein akzeptierter Treffer
+bis 4e-6 m hinter der Ecke."""
+
+
+def hit_tolerance(shape: Shape) -> float:
+    """Wie weit ausserhalb der Form ``ray_shape_distance`` höchstens noch einen Treffer liefert (m, F-34).
+
+    * Kreis: Die Diskriminante wird bis ``-EPS`` akzeptiert, also Strahlen mit
+      Abstand bis √(r² + EPS) vom Mittelpunkt. Toleranz √(r² + EPS) − r.
+    * Polygon: ``ray_segment_distance`` akzeptiert den Kantenparameter
+      ``u ∈ [-EPS, 1 + EPS]``, also bis EPS · Kantenlänge hinter einer Ecke.
+      Dazu kommen der kollineare Fall (Abstand ≤ EPS zur Kante) und ``t ≥ -EPS``.
+      Toleranz EPS · (längste Kante + 2).
+
+    >>> round(hit_tolerance(Circle(Vec2(0.5, 0.0), 1e-5)), 9)   # kleiner Kreis: ≈ 2,3e-5 m
+    2.3166e-05
+    >>> hit_tolerance(Circle(Vec2(0.0, 0.0), 1.0)) < 1e-9
+    True
+    >>> hit_tolerance(rectangle(0.0, 0.0, 4000.0, 1.0))          # lange Kante: ≈ 4e-6 m
+    4.002e-06
+    """
+    if isinstance(shape, Circle):
+        r = shape.radius
+        return math.sqrt(r * r + EPS) - r
+    longest = max((b - a).length() for a, b in shape.edges())
+    return EPS * (longest + 2.0)
+
+
+def hit_box(shape: Shape) -> Box:
+    """Bounding Box, erweitert um :func:`hit_tolerance`: Enthält jeden akzeptierten Trefferpunkt (F-34).
+
+    Ersetzt die reine Bounding Box in den Vorfiltern des Sensorpfads. Für
+    :func:`in_box` ist die grössere Box weiterhin exakt (nur ein schwächerer Filter).
+
+    >>> box = hit_box(Circle(Vec2(0.5, 0.0), 1e-5))
+    >>> box[3] > 2e-5 > bounding_box(Circle(Vec2(0.5, 0.0), 1e-5))[3]
+    True
+    """
+    tolerance = hit_tolerance(shape)
+    low_x, low_y, high_x, high_y = bounding_box(shape)
+    return (low_x - tolerance, low_y - tolerance, high_x + tolerance, high_y + tolerance)
 
 
 def ray_may_hit_box(origin: Vec2, direction: Vec2, max_range: float, box: Box, margin: float = BOX_MARGIN) -> bool:
