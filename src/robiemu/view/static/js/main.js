@@ -1,6 +1,10 @@
-// Einstieg der View (M9): verbindet WebSocket, Spielfeld und Statusanzeigen.
+// Einstieg der View (M9/M10): verbindet WebSocket, Spielfeld und Statusanzeigen.
 // Die View speichert keinen eigenen Simulationszustand und rechnet keine Physik;
 // sie zeigt immer den letzten Snapshot des Servers (ADR-07).
+// M10: Snapshots werden pro Bildschirm-Frame dargestellt (requestAnimationFrame,
+// "latest wins"): Treffen zwei Snapshots vor dem nächsten Frame ein, wird nur
+// der neuere gezeichnet. Die Zähler in window.robiemu.stats unterscheiden
+// empfangene und tatsächlich dargestellte Snapshots (Messung NFR-10).
 import { connect, websocketUrl } from "./connection.js";
 import { fixed, tcpStatus } from "./geometry.js";
 import { createSceneView } from "./scene_view.js";
@@ -26,6 +30,31 @@ const ui = {
 const sceneView = createSceneView(document.getElementById("scene"));
 const pendingPings = new Map(); // id -> Sendezeitpunkt (performance.now)
 let nextPingId = 1;
+
+// Zähler für Messungen: empfangen, dargestellt, vor dem Darstellen ersetzt.
+const stats = { received: 0, rendered: 0, replaced: 0, lastRenderedTime: null };
+let pendingSnapshot = null;
+let frameRequested = false;
+
+function renderPending() {
+  frameRequested = false;
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+  if (snapshot === null) return;
+  showSnapshot(snapshot);
+  stats.rendered += 1;
+  stats.lastRenderedTime = snapshot.time;
+}
+
+function scheduleSnapshot(snapshot) {
+  stats.received += 1;
+  if (pendingSnapshot !== null) stats.replaced += 1;
+  pendingSnapshot = snapshot;
+  if (!frameRequested) {
+    frameRequested = true;
+    requestAnimationFrame(renderPending);
+  }
+}
 
 function setBadge(element, text, state) {
   element.textContent = text;
@@ -62,7 +91,7 @@ function handleMessage(message) {
       ui.version.textContent = `${message.app} ${message.version}`;
       break;
     case "snapshot":
-      showSnapshot(message);
+      scheduleSnapshot(message);
       break;
     case "pong": {
       const sentAt = pendingPings.get(message.id);
@@ -90,5 +119,5 @@ setInterval(() => {
   if (connection.send({ type: "ping", id })) pendingPings.set(id, performance.now());
 }, PING_INTERVAL_MS);
 
-// Für Tests im Browser und für M11 (Aktionen senden): kein Zustand, nur der Transport.
-window.robiemu = { send: (message) => connection.send(message) };
+// Für Tests im Browser und für M11 (Aktionen senden): kein Zustand, nur der Transport und Messzähler.
+window.robiemu = { send: (message) => connection.send(message), stats };

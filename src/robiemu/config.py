@@ -20,6 +20,7 @@ DEFAULT_TCP_SEND_TIMEOUT = 1.0       # s, vorläufig (Prompt 028)
 DEFAULT_TCP_MAX_LINE_BYTES = 1024    # OQ-28, ADR-16
 DEFAULT_TCP_YIELD_EVERY = 4          # R4: Prompt 028 vorläufig 16, Prompt 029 auf 4 reduziert
 DEFAULT_PHYSICS_HZ = 100.0           # ADR-04, dt = 10 ms
+DEFAULT_BROADCAST_HZ = 30.0          # NFR-10: Sollfrequenz der Zustands-Updates an die Browser (M10)
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,8 @@ class Settings:
     ('127.0.0.1', 8000, 3000, 60.0, 1.0)
     >>> s.tcp_max_line_bytes, s.tcp_yield_every, s.physics_dt, s.headless, s.scene_path
     (1024, 4, 0.01, False, None)
+    >>> s.broadcast_hz, round(s.broadcast_period, 6)
+    (30.0, 0.033333)
     >>> Settings(http_port=9000).url
     'http://127.0.0.1:9000/'
     """
@@ -47,6 +50,7 @@ class Settings:
     tcp_max_line_bytes: int = DEFAULT_TCP_MAX_LINE_BYTES
     tcp_yield_every: int = DEFAULT_TCP_YIELD_EVERY
     physics_hz: float = DEFAULT_PHYSICS_HZ
+    broadcast_hz: float = DEFAULT_BROADCAST_HZ
     headless: bool = False
     scene_path: str | None = None
 
@@ -67,6 +71,15 @@ class Settings:
         0.02
         """
         return 1.0 / self.physics_hz
+
+    @property
+    def broadcast_period(self) -> float:
+        """Abstand der periodischen Snapshots an die Browser in s.
+
+        >>> Settings(broadcast_hz=10.0).broadcast_period
+        0.1
+        """
+        return 1.0 / self.broadcast_hz
 
 
 def port_number(text: str) -> int:

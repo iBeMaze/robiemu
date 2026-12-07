@@ -3,11 +3,12 @@
 Messungen gemäss NFR-02 und NFR-11. Rohdaten liegen in `benchmarks/results/`,
 das Messskript ist `benchmarks/tcp_performance.py`.
 
-> **Abgrenzung:** Dieses Dokument enthält die **TCP-Abnahme von M8**:
-> headless, also Simulation mit 100 Hz und TCP-Server in einer Event-Loop,
-> **ohne** Weboberfläche und ohne WebSocket-Broadcast. Die **kombinierte
-> Abnahme** (TCP + WebSocket-Broadcast + Runtime: NFR-02, NFR-03, NFR-10
-> gleichzeitig unter Last) folgt in **M10** und wird hier ergänzt.
+> **Abgrenzung:** §1 und §2 enthalten die **TCP-Abnahme von M8**: headless,
+> also Simulation mit 100 Hz und TCP-Server in einer Event-Loop, **ohne**
+> Weboberfläche und ohne WebSocket-Broadcast. §3 enthält die **kombinierte
+> Abnahme von M10** (TCP + WebSocket-Broadcast + Runtime + echter Browser:
+> NFR-02, NFR-03, NFR-10 gleichzeitig unter Last; Skript
+> `benchmarks/combined_performance.py`).
 
 ## 1. M8 – TCP-Antwortzeit (Prompt 028)
 
@@ -462,7 +463,120 @@ TCP-Fall (10-ms-Takt, nur Neuberechnungen, Median 0,33 ms) sind das rund
 +0,02 ms; NFR-02 bleibt mit grosser Reserve erfüllt. Die TCP-Messungen wurden
 nicht wiederholt. Eine allgemeine Optimierung war ausdrücklich nicht verlangt.
 
-## 3. M10 – Kombinierte Abnahme
+## 3. M10 – Kombinierte Abnahme (Prompt 040)
 
-_ausstehend_ (TCP + WebSocket-Broadcast + Runtime, NFR-02/03/10 gleichzeitig,
-Bedingungen gemäss NFR-11).
+NFR-02, NFR-03 und NFR-10 wurden erstmals **gleichzeitig** bei laufender
+Webapp gemessen: ein Prozess mit Sim-Loop 100 Hz, Broadcast 30 Hz,
+TCP-Server, mindestens einem echten, darstellenden Browser und einem
+TCP-Client mit laufenden Requests. Die Simulation war nicht pausiert, der Robi
+bewegte sich (Kreisfahrt) bzw. drückte gegen eine Wand.
+
+### 3.1 Umgebung, Bedingungen, Methode
+
+| Punkt | Wert |
+|-------|------|
+| Hardware | 13th Gen Intel Core i7-1360P, 16 logische CPUs, 30 GiB RAM (Notebook, **Akkubetrieb**, Energieprofil `performance`) |
+| Betriebssystem | Linux 7.3.3-300.fc45.x86_64 (Fedora 45), glibc 2.44 |
+| Python | 3.12.16 (`.venv`); uvicorn 0.55.0, FastAPI 0.165.1, websockets 17.4 |
+| Browser | Chromium 158.0.8127.88 (Fedora-Build), headless über das DevTools-Protokoll, Fenster 1280 × 800 |
+| Server | `benchmarks/web_server.py` = `python -m robiemu` plus Messpunkt `GET /bench/stats`; eigener Prozess pro Szenario; Physik 100 Hz, Broadcast 30 Hz, R4 N = 4 |
+| TCP-Client | eigener Prozess (`multiprocessing`, spawn), Raw-Socket mit `TCP_NODELAY`, Antwortzeit aus Client-Sicht (`perf_counter_ns` vom Senden bis zur vollständigen Antwortzeile; gepipelint: ab dem Senden des Blocks) |
+| Browser-Zählung | `window.robiemu.stats` im Chromium: **empfangen** (WebSocket-Nachrichten) und **dargestellt** (Snapshot in einem `requestAnimationFrame` gezeichnet) |
+| Server-Zählung | **erzeugt** (Broadcast-Snapshots), **gesendet** (vom Hub an alle Browser übergeben), Loop-Schritte, verworfene Zeit, grösster Loop-Abstand, Loop-Abstände > 20 ms, Sensor-Cache, CPU-Zeit des Prozesses |
+| Messfenster | 20 s je Szenario nach 1 s Einschwingen; Grenzen durch je eine Abfrage von `/bench/stats` und `window.robiemu.stats` |
+| Szenen | Kreisfahrt: Beispielszene (`tests/fixtures/scenes/example.json`), `setLeftDriveSpeed 60` / `setRightDriveSpeed 20` (Radius ≈ 0,14 m, frei). Blockiert: `benchmarks/scenes/wall_contact.json`, `drive 100` gegen die Wand, 3 s Anlauf |
+| Durchläufe | 2 vollständige Durchläufe à 9 Szenarien (2026-12-07, 20:12 und 20:15) |
+| Rohdaten | `benchmarks/results/m10_run1.json`, `m10_run2.json` (mit `environment`-Block) |
+
+**Fremdlast (geprüft und dokumentiert):** Vor jedem Durchlauf wurden die
+Prozesse mit der aktuell höchsten CPU-Last (`top`, 1 s) und die gesamte
+CPU-Auslastung festgehalten. Es liefen keine RobiEmu-Prozesse; der M9-Server
+auf Port 8000 wurde vorher kontrolliert beendet.
+- **Durchlauf 1:** System 1,3 % ausgelastet (Firefox, Desktop je < 8 % eines
+  Kerns), Load average 1,3.
+- **Durchlauf 2:** **Fremdlast durch Firefox** (Prozess „Isolated Web Content“
+  104 %, „RDD“ = Mediendekodierung 29 %, also rund 1,4 Kerne), System 12,4 %
+  ausgelastet, Load average 3,3. Das betrifft vor allem die ersten Szenarien
+  (halbe Request-Rate bei Dauerlast, höhere Mediane). Die Werte bleiben als
+  ungünstiger Fall stehen; auch sie erfüllen alle Kriterien.
+
+### 3.2 Ergebnisse (Durchlauf 1 / Durchlauf 2)
+
+Antwortzeiten in ms, Abweichung = (Schritte · 10 ms − Wanduhr) / Wanduhr.
+„dargestellt/s“ ist der kleinste Wert aller darstellenden Browser.
+
+| Szenario | Requests/s | Median | p95 | p99 | Max | Abweichung % | max. Loop ms | Cache % | dargestellt/s | CPU Server % |
+|----------|-----------:|-------:|----:|----:|----:|-------------:|-------------:|--------:|--------------:|-------------:|
+| Freie Kreisfahrt, Sensor/Motor abwechselnd ohne Pause | 32'351 / 16'431 | 0,024 / 0,035 | 0,059 / 0,121 | 0,137 / 0,331 | 10,8 / 16,2 | +0,012 / −0,001 | 13,5 / 16,2 | 99,4 / 98,8 | 30,01 / 30,02 | 92 / 89 |
+| Blockiert an der Wand, `drive`/Sensor ohne Pause | 30'445 / 16'078 | 0,024 / 0,035 | 0,060 / 0,116 | 0,131 / 0,251 | 11,2 / 12,9 | +0,044 / +0,087 | 18,7 / 20,6 | 100,0 / 100,0 | 29,95 / 30,02 | 92 / 89 |
+| Kontinuierliche Sensorabfragen | 34'457 / 18'137 | 0,022 / 0,032 | 0,056 / 0,101 | 0,106 / 0,223 | 8,4 / 16,2 | −0,009 / −0,035 | 12,6 / 16,3 | 99,7 / 99,4 | 30,00 / 29,96 | 91 / 89 |
+| Sensorabfragen alle 10 ms (geringe Trefferquote) | 95 / 93 | **0,359 / 0,639** | 0,601 / 0,833 | **0,737 / 1,059** | 8,4 / 13,5 | +0,007 / −0,004 | 11,7 / 17,3 | **21,1 / 21,2** | 29,99 / 30,03 | 8 / 12 |
+| Gepipelint, Blöcke à 16 | 106'499 / 60'474 | 0,089 / 0,139 | 0,195 / 0,401 | 0,495 / 1,002 | 9,3 / 15,1 | +0,010 / −0,003 | 11,9 / 15,0 | 99,8 / 99,7 | 30,00 / 29,99 | 93 / 92 |
+| Gepipelint, Blöcke à 100 | 132'324 / 93'018 | 0,396 / 0,517 | 0,928 / 1,580 | 1,457 / 2,382 | 13,6 / 19,6 | +0,021 / +0,025 | 12,2 / 13,9 | 99,8 / 99,8 | 29,99 / 30,04 | 93 / 92 |
+| Zwei Browser | 25'881 / 29'297 | 0,025 / 0,023 | 0,071 / 0,064 | 0,158 / 0,147 | 11,2 / 10,4 | +0,011 / +0,005 | 12,2 / 19,8 | 99,6 / 99,7 | 30,01 / 30,01 | 90 / 90 |
+| Schneller + blockierter Browser | 32'540 / 28'139 | 0,023 / 0,024 | 0,059 / 0,071 | 0,114 / 0,150 | 12,2 / 14,3 | +0,009 / +0,026 | 21,3 / 15,8 | 99,7 / 99,6 | 29,96 / 29,96 | 91 / 90 |
+| Browser-Verbindungen auf- und abbauen (5/s) | 22'814 / 31'565 | 0,027 / 0,023 | 0,084 / 0,060 | 0,194 / 0,125 | 12,7 / 9,5 | +0,023 / −0,028 | 17,5 / 12,7 | 99,6 / 99,7 | 30,05 / 30,01 | 90 / 91 |
+
+**Snapshots (erzeugt → gesendet → empfangen → dargestellt), je Browser und s:**
+
+| Szenario | erzeugt | gesendet (alle Browser) | empfangen | dargestellt | übersprungene Takte | max. Taktabstand ms | entfernte Browser |
+|----------|--------:|------------------------:|----------:|------------:|--------------------:|--------------------:|------------------:|
+| Einzelbrowser-Szenarien (7) | 29,95–30,04 | 29,95–30,04 | 29,95–30,04 | 29,95–30,04 | 0 | 33,6–38,6 | 0 |
+| Zwei Browser | 30,01 / 29,96 | 60,02 / 59,91 | 30,01 und 30,01 / 29,96 und 29,96 | 30,01 und 30,01 / 30,01 und 30,01 | 0 | 34,7 / 33,6 | 0 |
+| Schneller + blockierter Browser | 30,01 / 30,01 | 48,88 / 48,89 | 30,01 (schnell) | 29,96 (schnell) | 0 | 34,3 / 34,4 | **1 / 1** (der blockierte) |
+| Verbindungen auf/ab | 30,00 / 30,01 | 34,99 / 35,01 | 30,00 / 30,01 | 30,05 / 30,01 | 0 | 35,2 / 34,0 | 0; je 106 Zyklen ohne Fehler |
+
+- „gesendet“ enthält beim blockierten Browser die Snapshots, die bis zum
+  Füllen der Socket-Puffer noch übergeben werden konnten; danach greift der
+  Sende-Timeout (1 s) und der Hub entfernt ihn. Der schnelle Browser bleibt
+  dabei bei 30 Darstellungen/s.
+- „dargestellt“ kann minimal über „empfangen“ liegen, weil ein im Fenster
+  empfangener Snapshot erst im nächsten Frame nach dem Fensterende gezählt
+  wird bzw. umgekehrt (Randeffekt ≤ 1 Snapshot).
+- Verworfene Simulationszeit: in **allen** Szenarien 0. Loop-Abstände über
+  20 ms: höchstens 1 je Szenario (Höchstwert 21,3 ms).
+- Browser-Konsole: in allen Szenarien ohne Fehler und Warnungen, keine
+  Ausnahmen in der Seite.
+- CPU-Last des TCP-Clients: 14–21 % eines Kerns (10-ms-Takt: ≈ 1 %).
+
+### 3.3 Beurteilung
+
+| Kriterium | Verbindlich | Ergebnis (beide Durchläufe, alle 9 Szenarien) | Erfüllt |
+|-----------|-------------|-----------------------------------------------|---------|
+| NFR-02 Median | < 1 ms | 0,022–0,639 ms (Höchstwert: 10-ms-Takt mit Trefferquote 21 % unter Fremdlast) | **ja** |
+| NFR-02 p99 | < 5 ms | 0,106–2,382 ms (Höchstwert: Blöcke à 100 unter Fremdlast) | **ja** |
+| NFR-03 Echtzeit | < 1 % | |Abweichung| ≤ 0,087 %, verworfene Zeit 0 | **ja** |
+| NFR-10 Updates im Browser | ≥ 25/s im Durchschnitt | 29,95–30,05 **dargestellt**/s in jedem Browser | **ja** |
+| NFR-11 Bedingungen | lokal, laufende Simulation, dokumentiert | §3.1, Rohdaten mit Umgebung | **ja** |
+
+Einzelne Ausreisser (Maximum 8–20 ms) liegen in jedem Szenario weit über
+dem p99, betreffen also weniger als 1 % der Requests. Ihre Ursache wurde
+nicht untersucht (die Rohdaten enthalten nur Kennzahlen, keine Einzelwerte);
+naheliegend sind Scheduling des Betriebssystems und Fremdlast. Für das
+Maximum gibt es kein Kriterium; es ist hier offen ausgewiesen.
+
+**M10 ist damit aus Sicht der Performance-Abnahme erfüllt.**
+
+### 3.4 Optimierungskandidaten K-1 bis K-4 (collision_model.md)
+
+**Nicht umgesetzt.** Zuerst wurde der bestehende Stand gemessen. Auch das
+Szenario mit mechanisch blockiertem Robi (das teuerste für die Kollision)
+bleibt mit p99 ≤ 0,25 ms, Abweichung ≤ 0,09 % und ohne verworfene Zeit weit
+innerhalb der Kriterien. Ein Bedarf ist nicht belegt; Kontaktgenauigkeit,
+Physikfrequenz, Sensoranzahl und Reichweite bleiben unverändert. F-20 war
+bereits behoben.
+
+### 3.5 Reproduktion
+
+```bash
+# Vorher prüfen: keine fremden RobiEmu-Prozesse, geringe Last
+pgrep -af robiemu; uptime
+python benchmarks/combined_performance.py --duration 20 --out benchmarks/results/m10_run1.json
+python benchmarks/combined_performance.py --duration 20 --out benchmarks/results/m10_run2.json
+# Einzelnes Szenario, z. B. zum Vergleich:
+python benchmarks/combined_performance.py --duration 20 --only blocked
+```
+
+Jeder Server, Browser und Lastprozess wird auch bei Fehlern beendet. Ohne
+Chromium bricht das Skript ab, weil die Abnahme einen echten Browser
+verlangt.

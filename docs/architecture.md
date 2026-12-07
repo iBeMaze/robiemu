@@ -99,7 +99,7 @@ automatisch (siehe [Teststrategie](test_strategy.md)).
 |-------|---------------|
 | `index.html` | Layout: Spielfeld (SVG) + Seitenpanels |
 | `css/style.css` | Gestaltung |
-| `js/main.js` | Einstieg, verbindet die Module, Statusanzeigen (M9) |
+| `js/main.js` | Einstieg, verbindet die Module, Statusanzeigen (M9). Ab M10 Darstellung pro Bildschirm-Frame (`requestAnimationFrame`, latest wins) und Messzähler `window.robiemu.stats` (`received`, `rendered`, `replaced`) |
 | `js/connection.js` | WebSocket: verbinden, Snapshots empfangen, Aktionen senden, Reconnect |
 | `js/geometry.js` | Reine Darstellungshilfen (M9): y-Spiegelung, `viewBox`, Richtungspfeil, Lage der Beschriftungen, Sensor-Darstellungsart; getestet mit `node --test` |
 | `js/scene_view.js` | SVG-Darstellung von Spielfeld, Wänden, Markierungen, Hindernissen, Robi und Sensorstrahlen (M9; Spur ab M11) |
@@ -114,22 +114,31 @@ nur die Zielposition. Ob die Position zulässig ist, entscheidet das Model.
 
 - `config`: Einstellungen (TCP-Port, HTTP-Port, Physik-Takt, Broadcast-Takt,
   Profil, Startszene, Timeout) mit Defaults, überschreibbar per CLI.
-- `realtime` (rein, M8): `FixedStepAccumulator`, also die fälligen Schritte mit
-  festem `dt` aus der vergangenen Wanduhrzeit. Bei Rückstau werden höchstens 10
-  Schritte nachgeholt, der Rest wird als `dropped` gezählt (ADR-04).
-- `runtime` (M8): `run_simulation_loop` (Sim-Loop gegen `time.monotonic`) und
-  `Runtime` (Simulation + Sim-Loop + TCP-Server, `start`/`stop`). Headless
-  läuft sie über `python -m robiemu --headless`. In M10 startet `app` **dieselbe**
-  `Runtime` im `lifespan` und ergänzt den Broadcast (ADR-17). Eine zweite
-  Runtime-Architektur gibt es nicht.
+- `realtime` (rein): `FixedStepAccumulator` (M8), also die fälligen Schritte
+  mit festem `dt` aus der vergangenen Wanduhrzeit. Bei Rückstau werden
+  höchstens 10 Schritte nachgeholt; nur die überzähligen **vollständigen**
+  Schritte zählen als `dropped`, der Bruchteil bleibt in `pending` (F-33,
+  M10). `BroadcastSchedule` (M10): feste Sendezeitpunkte `start + k · period`
+  nach monotoner Uhr, verpasste Takte werden übersprungen (keine Nachholserie,
+  keine Drift).
+- `runtime`: `run_simulation_loop` (Sim-Loop gegen `time.monotonic`),
+  `run_broadcast` (M10, periodischer Snapshot) und `Runtime` (Simulation +
+  Sim-Loop + TCP-Server + überwachte Hintergrund-Tasks, `start`/`spawn`/`stop`).
+  Headless läuft sie über `python -m robiemu --headless`, in der Webapp im
+  `lifespan` (ADR-17). Eine zweite Runtime-Architektur gibt es nicht.
+  Lebenszyklus siehe §4.1.
 - `app`: **Composition Root**. Erstellt **eine** Simulation (Startszene aus
-  `--scene` oder Beispielszene) und übergibt sie mit dem Szenenkatalog dem
-  Web-Controller (M9). Alle Browser sehen dieselbe Instanz. Ab M10 startet
-  der `lifespan` mit **derselben** Instanz die `Runtime` (Sim-Loop,
-  TCP-Server) und den Broadcast über `app.state.hub`. In M9 laufen im
-  Webserver weder Sim-Loop noch TCP-Server.
-- `__main__`: `python -m robiemu [--tcp-port 3000] [--http-port 8000] [--scene …]`;
-  mit `--headless` nur Simulation und TCP-Server (M8).
+  `--scene` oder Beispielszene). Web-Controller, Runtime (Sim-Loop) und
+  TCP-Server verwenden **dieselbe** Instanz. Der `lifespan` startet die
+  Runtime und den Broadcast als überwachten Task der Runtime; `tcp_status`
+  liefert tatsächlich gebundenen Port und Peer für den Snapshot.
+  `with_runtime=False` liefert nur den Web-Controller (Vertragstests).
+- `__main__`: `python -m robiemu [--tcp-port 3000] [--http-port 8000] [--scene …]`
+  startet Weboberfläche, Echtzeit-Simulation und TCP-Server in **einem**
+  Prozess (`uvicorn.Server` mit genau einem Worker, F-15). Die Startmeldung
+  erscheint erst nach dem Binden beider Ports und nennt die gebundenen Ports
+  (auch bei Port 0). Exit-Code 1 bei gescheitertem Start oder Ausfall eines
+  Hintergrund-Tasks. Mit `--headless` nur Simulation und TCP-Server (M8).
 
 ## 3. Schnittstellen
 
@@ -390,8 +399,10 @@ finally: SessionSlot.release(token) → nur falls noch Besitzer:
 
 **Ablauf:** Nach dem Verbinden sendet der Server `hello` und danach einen
 vollständigen `snapshot`. Nach jeder erfolgreichen Aktion erhalten **alle**
-Browser einen neuen Snapshot. `pong` und `error` gehen nur an den Absender.
-Ab M10 kommt zusätzlich der periodische Snapshot (~30 Hz) dazu.
+Browser sofort einen neuen Snapshot. `pong` und `error` gehen nur an den
+Absender. Ab M10 kommt der **periodische Snapshot** mit 30 Hz dazu (nur
+solange mindestens ein Browser verbunden ist). Beide Arten sind gleich
+aufgebaut; ein Browser kann sie nicht unterscheiden und muss es nicht (§4.2).
 
 **Server → Browser:**
 
@@ -419,7 +430,9 @@ Ab M10 kommt zusätzlich der periodische Snapshot (~30 Hz) dazu.
  "scene": {…},                                  # Format wie Szenendateien (§3.4, scene_io.scene_to_dict)
  "walls": [[[x, y], …], …],                     # Randwände als Polygone (leer bei walls=false)
  "connection": {"client_connected": false,      # Status im Model
-                "tcp": null}}                   # Controller-Metadaten; M9: null
+                "tcp": {"host": "127.0.0.1",    # Controller-Metadaten (null, wenn kein
+                        "port": 3000,           #   TCP-Server läuft); tatsächlich
+                        "peer": "127.0.0.1:50123"}}}  # gebundener Port, Peer oder null
 ```
 
 - `hit` und `distance` sind geometrisch und fehlen ohne Treffer. `ray_end` ist
@@ -429,14 +442,18 @@ Ab M10 kommt zusätzlich der periodische Snapshot (~30 Hz) dazu.
   Strahl und markiert den Sensor.
 - `walls` liefert die Randwände genau so, wie das Model mit ihnen rechnet. Die
   View muss keine Wanddicke kennen.
-- `connection.tcp` ist `null`, solange im Webserver kein TCP-Server läuft (M9).
-  Ab M10: `{"host", "port", "peer"}`. Port und Peer gehören nicht ins Model.
+- `connection.tcp` ist `null`, solange kein TCP-Server läuft (z. B.
+  `with_runtime=False` oder beim Herunterfahren). Sonst `{"host", "port",
+  "peer"}`: `port` ist der **tatsächlich gebundene** Port (auch bei Port 0),
+  `peer` ist `"host:port"` des verbundenen Steuerprogramms oder `null`.
+  Port und Peer gehören nicht ins Model; `client_connected` kommt aus dem
+  Model (Status `in use` bzw. `idle` in der View).
 
 **Browser → Server:**
 
 | `type` | Felder (genau diese) | Wirkung |
 |--------|----------------------|---------|
-| `ping` | optional `id` (beliebig) | `pong` mit derselben `id` |
+| `ping` | optional `id`: `null`, Text ≤ 64 Zeichen, Ganzzahl ≤ ±2⁵³ oder endliche Zahl (F-35) | `pong` mit derselben `id` |
 | `command` | `name`, `args` (Liste, positionsgleich wie TCP) | `drive [v]`, `turn [v]`, `setLeftDriveSpeed [v]`, `setRightDriveSpeed [v]`, `stop []`, `setPatternLED [row, col, on]` über `commands.execute`. Bei verbundenem TCP-Client sind die vier Fahrbefehle und `setPatternLED` gesperrt (`error`), `stop` nicht (UI-12, OQ-25). |
 | `move_object` | `id`, `x`, `y` (m) | Objekt bzw. Robi (`"robot"`, Achsmitte) verschieben |
 | `rotate_object` | `id`, `angle` (rad, relativ) | drehen |
@@ -454,6 +471,13 @@ kein `bool`, kein Text, zu grosse Zahlen abgelehnt), Geschwindigkeitsbegrenzung,
 LED-Index und -Zustand, Objekt-IDs. Ungültiges → `error`, die Verbindung
 bleibt, der Zustand bleibt vollständig unverändert. Binärnachrichten werden
 mit `error` beantwortet.
+
+**F-35 (M10):** Nachrichten über 16 384 Zeichen, Zahlen ausserhalb des
+`float`-Bereichs (z. B. `1e400`), Ganzzahlen über der Ziffern-Grenze von
+Python und Verschachtelung, die den Parser überfordert, werden beim Einlesen
+kontrolliert mit `error` abgelehnt. Ein unerwarteter Fehler bei einer
+Nachricht wird protokolliert und als `error` („interner Fehler“) gemeldet;
+der Handler bricht nicht ab.
 
 ### 3.4 Szenen-Format (Datei, `scenes/*.json`)
 
@@ -488,14 +512,15 @@ Umgesetzt in M2 (`model/scene_io.py`, Regeln im Modul-Docstring):
 ```mermaid
 flowchart TB
     subgraph Loop["asyncio-Event-Loop (uvicorn)"]
-        T1["Task: Sim-Loop<br/>fester Schritt dt = 10 ms<br/>Akkumulator gegen Wanduhr"]
-        T2["Task: Broadcast<br/>alle ~33 ms snapshot() → Queue je Client"]
-        T5["Task je WS-Client: Sender<br/>Queue maxsize=1, latest wins"]
+        T1["Task: Sim-Loop (überwacht)<br/>fester Schritt dt = 10 ms<br/>Akkumulator gegen Wanduhr"]
+        T2["Task: Broadcast (überwacht)<br/>30 Hz, nur mit Browsern<br/>1 Snapshot pro Takt → hub.publish"]
+        T5["Task je Browser: Sender<br/>Snapshot-Platz (latest wins)<br/>+ Antwort-FIFO"]
         T3["TCP-Server<br/>pro Verbindung ein Handler-Task"]
-        T4["FastAPI<br/>HTTP + WS-Handler"]
+        T4["FastAPI<br/>HTTP + WS-Handler (Empfang via hub.receive)"]
     end
     T1 & T2 & T3 & T4 --> SIM[(Simulation)]
-    T2 -. put_nowait .-> T5
+    T2 -. publish ohne await .-> T5
+    T4 -. Aktion: publish / Antwort: reply .-> T5
 ```
 
 - **Eine Event-Loop, keine Threads (ADR-02, ADR-03):** Jeder einzelne
@@ -530,6 +555,12 @@ flowchart TB
 - **R1 im Web-Controller (M9):** Eine Browser-Nachricht wird vollständig
   synchron verarbeitet: parsen, OQ-25-Prüfung, Ausführung und Erzeugen des
   Snapshots ohne `await` dazwischen (`actions.handle_client_message`).
+- **Entfernte Browser (F-36, M10):** Der Endpunkt empfängt über
+  `hub.receive`. Wird ein Browser entfernt (Sende-Timeout, Überlauf,
+  Herunterfahren), liefert `receive` sofort `None`, auch wenn der Empfang noch
+  wartet oder gleichzeitig eine Nachricht eintrifft. Ein entfernter Browser
+  löst deshalb keine Aktion mehr aus; Sender-, Empfangs- und Close-Task enden
+  spätestens nach dem Sende-Timeout.
 - **Echtzeit (ENV-08, ADR-04):** Die Sim-Loop misst mit `time.monotonic()`
   die vergangene Zeit und führt so viele Schritte mit festem `dt` aus, wie
   aufgelaufen sind (Akkumulator). Das Model selbst kennt keine Uhr, `dt` wird
@@ -539,9 +570,47 @@ flowchart TB
   wartet nie auf den nächsten Sim-Schritt (NFR-02).
 - **Last (F-06):** Die Original-`RobiAPI` erzeugt lokal bis zu ca. 25'000–49'000
   Requests/s. Das ist eine Basislinie **ohne** Model, gemessen in Prompt 004.
-  Ob RobiEmu die Abnahmekriterien NFR-02/03/10 **mit** Model, Sim-Loop und
-  Broadcast erfüllt, ist eine **Hypothese**. Sie wird in M8 und M10 gemessen
-  (Bedingungen gemäss NFR-11).
+  **Gemessen in M10** (performance.md §3): NFR-02, NFR-03 und NFR-10 sind
+  gleichzeitig erfüllt, mit Sim-Loop 100 Hz, Broadcast 30 Hz, echtem Browser
+  und TCP-Last ohne Pause (bis ~34'000 Requests/s), in 9 Szenarien und 2
+  Durchläufen.
+
+### 4.1 Lebenszyklus der Runtime (M10, F-32)
+
+1. **Start** (`lifespan` bzw. `run_headless`): Sim-Loop als überwachter Task,
+   dann TCP-Server binden, dann (Webapp) Broadcast als überwachter Task.
+   Scheitert ein Schritt (z. B. Port belegt) oder wird der Start abgebrochen,
+   beendet `start()` alles bereits Gestartete und reicht den Fehler weiter.
+   uvicorn bricht dann den Start ab, `python -m robiemu` endet mit Exit-Code 1.
+2. **Betrieb:** Ein überwachter Task darf nur durch `stop()` enden. Endet er
+   anders (Ausnahme, normales Ende, fremder Abbruch), holt der done-Callback
+   den Fehler ab (keine unbeobachtete Task-Exception), protokolliert ihn,
+   hält ihn in `Runtime.failure` fest und ruft genau einmal `on_failure`.
+   `__main__` beendet daraufhin den Server kontrolliert (Exit-Code 1); es gibt
+   keine scheinbar laufende App mit toter Simulationsschleife.
+3. **Stop:** zuerst TCP-Server schliessen (Sitzung beenden, Motorstopp,
+   `idle`), dann **immer** (`finally`) alle überwachten Tasks abbrechen und
+   abwarten, auch wenn `tcp.close()` scheitert oder der Stop selbst
+   abgebrochen wird. `stop()` ist idempotent. Danach schliesst der Hub alle
+   Browser-Verbindungen.
+
+### 4.2 Periodische und aktionsbezogene Snapshots (M10)
+
+- **Periodisch:** `run_broadcast` taktet nach `BroadcastSchedule` (30 Hz,
+  monotone Uhr). Pro Takt wird der Snapshot **genau einmal** erzeugt
+  (Sensor-Cache der Fassade) und kodiert und mit `hub.publish` an alle
+  Browser abgelegt (ohne `await`, R3). Ohne verbundene Browser wird nichts
+  erzeugt. Verpasste Takte werden übersprungen und gezählt, nicht nachgeholt.
+- **Nach einer Aktion:** Der Web-Controller legt sofort einen Snapshot für
+  alle Browser ab (wie M9). Er belegt denselben Platz wie der periodische:
+  Ist der vorige noch nicht gesendet, wird er ersetzt (latest wins). Ein
+  Browser sieht die Wirkung seiner Aktion also spätestens mit dem nächsten
+  Senden, ohne auf den Takt zu warten.
+- **Antworten** (`pong`, `error`) stehen in der eigenen FIFO, werden vor dem
+  Snapshot gesendet und nie durch Snapshots ersetzt.
+- **Browser:** Die View stellt pro Bildschirm-Frame (`requestAnimationFrame`)
+  den jeweils neuesten empfangenen Snapshot dar; Zähler `received`,
+  `rendered`, `replaced` (für NFR-10).
 
 ## 5. Projekt- und Verzeichnisstruktur
 
@@ -555,8 +624,8 @@ robiemu/
 │   ├── __main__.py             # python -m robiemu
 │   ├── config.py               # Einstellungen + CLI
 │   ├── app.py                  # Composition Root, lifespan (ab M10: startet Runtime + Broadcast)
-│   ├── runtime.py              # Sim-Loop + TCP-Server (M8 headless, M10 im lifespan)
-│   ├── realtime.py             # fester Zeitschritt gegen die Wanduhr (rein)
+│   ├── runtime.py              # Sim-Loop, Broadcast, Runtime (M8 headless, M10 im lifespan)
+│   ├── realtime.py             # fester Zeitschritt, Broadcast-Zeitplan (rein)
 │   ├── model/
 │   │   ├── __init__.py
 │   │   ├── geometry.py
@@ -586,13 +655,14 @@ robiemu/
 │       ├── index.html
 │       ├── css/style.css
 │       └── js/{main,connection,geometry,scene_view}.js   # M11: panels, interaction
-├── scenes/                     # vordefinierte Szenen (JSON) ⚑ OQ-19
-├── benchmarks/                 # Performance-Messskripte, Messszenen, Rohdaten (M8)
+├── scenes/                     # vordefinierte Szenen (JSON) ⚑ OQ-19; M10: frei.json
+├── tools/run_robi_program.py   # Original-Steuerprogramm aus dem Notebook unverändert ausführen (M10)
+├── benchmarks/                 # Messskripte (M8 tcp_performance, M10 combined_performance + web_server), Szenen, Rohdaten
 ├── tests/
 │   ├── unit/                   # ergänzende Unit-Tests (Doctests liegen im Code)
 │   ├── integration/            # TCP mit Original-RobiAPI, WebSocket mit TestClient, echter Browser (CDP)
 │   ├── view/                   # JS-Unit-Tests (node --test)
-│   ├── e2e/                    # Steuerprogramme gegen laufenden Emulator (langsam)
+│   ├── (e2e)                   # M10: integration/test_e2e_pendeln.py, Marker e2e (langsam)
 │   ├── architecture/           # Abhängigkeitsregeln (Model importiert keine Frameworks)
 │   ├── fixtures/robi_client/   # (geplant) Kopie der Clientbibliothek ⚑ OQ-27; M8 lädt sie aus references/ (ADR-13)
 │   ├── fixtures/programs/      # Steuerprogramme aus den Notebooks (als .py) ⚑ OQ-01

@@ -3,13 +3,12 @@
 Emulator für den Schulroboter **Robi** – Projektarbeit im OST-Modul
 *AI-Assisted Programming*.
 
-> **Status:** M0–M9 umgesetzt (Gerüst, Simulation, Befehlsschicht,
-> TCP-Protokoll, TCP-Server headless inkl. Optimierung M8.1, Web-Controller
-> mit SVG-Darstellung). NFR-02 ist erfüllt (siehe
-> [`docs/performance.md`](docs/performance.md)). Im Webserver laufen
-> Echtzeit-Simulation und TCP-Server erst ab M10: Der Browser zeigt in M9 den
-> Zustand der gemeinsamen Simulation, der Robi bewegt sich aber noch nicht
-> (siehe [`docs/implementation_plan.md`](docs/implementation_plan.md)).
+> **Status:** M0–M10 umgesetzt (Gerüst, Simulation, Befehlsschicht,
+> TCP-Protokoll, TCP-Server inkl. Optimierung M8.1, Web-Controller mit
+> SVG-Darstellung, gemeinsamer Betrieb mit Echtzeit-Simulation und
+> 30-Hz-Broadcast). NFR-02, NFR-03 und NFR-10 sind gleichzeitig erfüllt (siehe
+> [`docs/performance.md`](docs/performance.md) §3). Bedienelemente folgen in
+> M11 (siehe [`docs/implementation_plan.md`](docs/implementation_plan.md)).
 
 ## Architektur in Kürze
 
@@ -61,12 +60,19 @@ pip install -e ".[dev]"              # Anwendung + Testwerkzeuge
 ## Starten
 
 ```bash
-python -m robiemu                    # danach im Browser: http://127.0.0.1:8000/
-python -m robiemu --http-port 9000   # anderer Port
+python -m robiemu                    # Browser: http://127.0.0.1:8000/, Steuerprogramme: localhost:3000
+python -m robiemu --scene scenes/frei.json   # freie Szene ohne Hindernisse
+python -m robiemu --http-port 9000 --tcp-port 0   # andere Ports (0 = frei wählen, wird ausgegeben)
 python -m robiemu --help             # alle Optionen
 ```
 
-Beenden mit `Ctrl+C`. Die Startseite zeigt (M9):
+Ein Befehl startet Weboberfläche, Echtzeit-Simulation (100 Hz) und
+TCP-Server in einem Prozess. Die Startmeldung erscheint erst, wenn beide
+Ports gebunden sind, z. B.
+`RobiEmu läuft auf http://127.0.0.1:8000/ – TCP-Server 127.0.0.1:3000, Physik 100 Hz, Broadcast 30 Hz`.
+Ist ein Port belegt, endet der Start mit einer Fehlermeldung (Exit-Code 1).
+Beenden mit `Ctrl+C`: Laufzeit, Abweichung der Simulationszeit und
+Broadcast-Statistik werden ausgegeben. Die Startseite zeigt:
 
 - das **Spielfeld** als SVG: Randwände, grüne Bodenmarkierungen, lila
   Hindernisse, den Robi mit Rädern, Fahrtrichtungspfeil, Kollisionskreis,
@@ -75,7 +81,8 @@ Beenden mit `Ctrl+C`. Die Startseite zeigt (M9):
   gestrichelt bis zum Ende des Messbereichs. Ein Distanzsensor in einem
   Hindernis wird rot markiert und hat keinen Strahl (SEN-11).
 - in der Kopfzeile den Status der **WebSocket**-Verbindung und des
-  **TCP-Servers** („nicht gestartet“: Im Webserver läuft er erst ab M10).
+  **TCP-Servers** („TCP 127.0.0.1:3000 · idle“ bzw. „· in use (Peer)“).
+  Der Zustand wird 30-mal pro Sekunde aktualisiert.
 - rechts Szene, Simulationszeit, Pose, Motoren und Kollisionsstatus sowie
   Server-Version, Ping und den letzten Fehler. Sensor-Tabelle, LEDs und
   Bedienelemente folgen in M11.
@@ -85,10 +92,28 @@ Mit `--scene datei.json` startet eine eigene Szene. Ohne Bedienelemente
 `robiemu.send({type: "move_object", id: "robot", x: 1.0, y: 0.4})` oder
 `robiemu.send({type: "reset"})` (Vertrag: `docs/architecture.md` §3.3).
 
+## Originales Steuerprogramm `pendeln` im Browser beobachten (M10)
+
+Voraussetzung: Die Referenzunterlagen (`RobiV0_Abgabe.ipynb`, `RobiAPI.py`,
+`Verbindung.py`, `Sanduhr.py`) liegen unverändert in `references/Robi4/Robi/`.
+
+1. RobiEmu starten (Terminal 1): `python -m robiemu --scene scenes/frei.json`
+2. Im Browser http://127.0.0.1:8000/ öffnen. Kopfzeile: „TCP 127.0.0.1:3000 · idle“.
+3. Programm starten (Terminal 2): `python tools/run_robi_program.py pendeln 5`
+
+Das Skript führt die Notebook-Zelle mit `class Robi` unverändert aus und ruft
+`Robi("localhost", 3000).pendeln(5)` auf. Im Browser wechselt der Status auf
+„in use“. Der Robi wartet 2 s, fährt 2 s vorwärts (nach rechts, ≈ 20 cm),
+steht 1 s, fährt 4 s mit halber Geschwindigkeit zurück und steht 3 s. Das
+wiederholt er sechsmal (`maxPendel = 5`, Schleife bis `anzahlPendel <= 5`),
+insgesamt rund 1 Minute. Danach endet er an der Startposition (x 0.600), der
+Status wechselt auf „idle“.
+
 ## TCP-Server headless starten (M8) und mit der RobiAPI testen
 
-Bis M10 laufen Simulation und TCP-Server ohne Weboberfläche. Die Simulation
-rechnet in Echtzeit mit 100 Hz.
+Ohne Weboberfläche laufen Simulation (100 Hz) und TCP-Server mit
+`--headless`. Die Schritte 2–5 gelten genauso für `python -m robiemu` mit
+Weboberfläche.
 
 **1. Server starten** (Terminal 1, im Projektverzeichnis, venv aktiv):
 
@@ -143,11 +168,17 @@ Verbindung wird abgewiesen. Nach 60 s ohne Request trennt der Server die
 Verbindung. Den Server mit `Ctrl+C` beenden: Er gibt dann Laufzeit,
 Physikschritte und die Abweichung der Simulationszeit aus.
 
-## TCP-Performance messen
+## Performance messen
 
 ```bash
-python benchmarks/tcp_performance.py --out benchmarks/results/messung.json
+python benchmarks/combined_performance.py --out benchmarks/results/messung.json   # M10: Webapp + Browser + TCP
+python benchmarks/tcp_performance.py --out benchmarks/results/messung.json        # M8: TCP headless
 ```
+
+Die kombinierte Messung startet je Szenario einen Server, einen echten
+Chromium (headless) und einen TCP-Client in eigenen Prozessen und misst
+TCP-Antwortzeiten, Echtzeitabweichung sowie erzeugte, gesendete, empfangene
+und im Browser dargestellte Snapshots.
 
 Startet pro Szenario einen eigenen Server-Prozess und misst die Antwortzeiten
 (Median, p95, p99, Maximum, Requests/s), die CPU-Auslastung, die Trefferquote
@@ -171,7 +202,7 @@ python examples/headless_demo.py
 
 ```bash
 pytest                               # Doctests, Unit-, Integrations- und Architekturtests
-pytest -m e2e                        # End-to-End-Tests mit Steuerprogrammen (ab M12)
+pytest -m e2e                        # End-to-End mit dem originalen Steuerprogramm pendeln (≈ 20 s, braucht Chromium)
 ```
 
 `pytest` sammelt die Doctests in `src/`, `benchmarks/` und im Hook unter

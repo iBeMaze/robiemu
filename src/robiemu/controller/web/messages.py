@@ -25,6 +25,7 @@ View rechnet nur für die Darstellung um.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -221,7 +222,7 @@ def encode(message: Message) -> str:
 
 @dataclass(frozen=True)
 class Ping:
-    """``{"type": "ping", "id": …}``; ``id`` ist beliebig und optional.
+    """``{"type": "ping", "id": …}``; ``id`` ist optional und ein einfacher Wert (:func:`_ping_id`).
 
     >>> Ping(3)
     Ping(id=3)
@@ -337,6 +338,14 @@ FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 """Nachrichtentyp → (Pflichtfelder, optionale Felder), jeweils ohne ``type``."""
 
 
+MAX_MESSAGE_CHARS = 16_384
+"""Obergrenze für eine Browser-Nachricht (F-35). Gültige Nachrichten sind < 200 Zeichen lang."""
+
+MAX_PING_ID_CHARS = 64
+MAX_PING_ID_INT = 2**53
+"""Ping-IDs: Text bis 64 Zeichen bzw. Ganzzahl bis ±2⁵³ (in JavaScript exakt darstellbar)."""
+
+
 def _reject_constant(name: str) -> None:
     """``NaN``, ``Infinity`` und ``-Infinity`` sind kein gültiges JSON (F-29).
 
@@ -347,6 +356,23 @@ def _reject_constant(name: str) -> None:
     ungültige Nachricht: NaN ist kein gültiges JSON
     """
     raise MessageError(f"ungültige Nachricht: {name} ist kein gültiges JSON")
+
+
+def _finite_float(text: str) -> float:
+    """JSON-Dezimalzahl → ``float``; Überlauf wie ``1e400`` (→ ``inf``) ist ungültig (F-35).
+
+    >>> _finite_float("0.25")
+    0.25
+    >>> try:
+    ...     _finite_float("1e400")
+    ... except MessageError as exc:
+    ...     print(exc)
+    ungültige Nachricht: Zahl ausserhalb des Wertebereichs: 1e400
+    """
+    value = float(text)
+    if not math.isfinite(value):
+        raise MessageError(f"ungültige Nachricht: Zahl ausserhalb des Wertebereichs: {text[:20]}")
+    return value
 
 
 def decode(raw: str) -> Message:
@@ -363,11 +389,38 @@ def decode(raw: str) -> Message:
     ungültige Nachricht: JSON-Objekt erwartet
     ungültige Nachricht: NaN ist kein gültiges JSON
     ungültige Nachricht: -Infinity ist kein gültiges JSON
+
+    F-35: Überlauf, überlange Ganzzahlen, tiefe Verschachtelung und übergrosse
+    Nachrichten werden kontrolliert abgelehnt (immer ``MessageError``):
+
+    >>> cases = ('{"id": 1e400}', '{"id": ' + "9" * 5000 + '}', "[" * 100_000 + "]" * 100_000,
+    ...          '{"x": "' + "a" * MAX_MESSAGE_CHARS + '"}')
+    >>> for raw in cases:
+    ...     try:
+    ...         decode(raw)
+    ...     except MessageError as exc:
+    ...         print(exc)
+    ungültige Nachricht: Zahl ausserhalb des Wertebereichs: 1e400
+    ungültige Nachricht: Ganzzahl zu lang
+    ungültige Nachricht: zu lang (200000 Zeichen, höchstens 16384)
+    ungültige Nachricht: zu lang (16393 Zeichen, höchstens 16384)
+
+    Tiefe Verschachtelung innerhalb der Längengrenze dekodiert Python ohne
+    Fehler; die Feldprüfung lehnt sie danach ab (siehe :func:`parse_client_message`).
+    Ein ``RecursionError`` des Parsers würde ebenfalls zur ``MessageError``.
     """
+    if len(raw) > MAX_MESSAGE_CHARS:
+        raise MessageError(f"ungültige Nachricht: zu lang ({len(raw)} Zeichen, höchstens {MAX_MESSAGE_CHARS})")
     try:
-        data = json.loads(raw, parse_constant=_reject_constant)
+        data = json.loads(raw, parse_constant=_reject_constant, parse_float=_finite_float)
+    except MessageError:                                 # aus _reject_constant/_finite_float, unverändert
+        raise
     except json.JSONDecodeError:
         raise MessageError("ungültige Nachricht: JSON-Objekt erwartet") from None
+    except RecursionError:
+        raise MessageError("ungültige Nachricht: zu tief verschachtelt") from None
+    except ValueError:                                   # Ganzzahl über der Ziffern-Grenze von int()
+        raise MessageError("ungültige Nachricht: Ganzzahl zu lang") from None
     if not isinstance(data, dict):
         raise MessageError("ungültige Nachricht: JSON-Objekt erwartet")
     return data
@@ -440,6 +493,37 @@ def build_command(name: Any, args: Any) -> Command:
     return command_type(*args)
 
 
+def _ping_id(value: Any) -> Any:
+    """Ping-ID prüfen (F-35): ``null``, Text bis 64 Zeichen, Ganzzahl bis ±2⁵³ oder endliche Zahl.
+
+    Die ID wird unverändert zurückgeschickt; sie muss deshalb sicher kodierbar sein.
+
+    >>> _ping_id(None), _ping_id(7), _ping_id("a-1"), _ping_id(2.5)
+    (None, 7, 'a-1', 2.5)
+    >>> for bad in (True, 2**60, "x" * 65, [1], {"a": 1}):
+    ...     try:
+    ...         _ping_id(bad)
+    ...     except MessageError as exc:
+    ...         print(exc)
+    ping: id muss null, Zahl oder Text sein, erhalten bool
+    ping: id ausserhalb des Bereichs ±2^53
+    ping: id höchstens 64 Zeichen
+    ping: id muss null, Zahl oder Text sein, erhalten list
+    ping: id muss null, Zahl oder Text sein, erhalten dict
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise MessageError(f"ping: id muss null, Zahl oder Text sein, erhalten {type(value).__name__}")
+    if isinstance(value, str):
+        if len(value) > MAX_PING_ID_CHARS:
+            raise MessageError(f"ping: id höchstens {MAX_PING_ID_CHARS} Zeichen")
+        return value
+    if isinstance(value, int) and abs(value) > MAX_PING_ID_INT:
+        raise MessageError("ping: id ausserhalb des Bereichs ±2^53")
+    return value                                         # float ist dank _finite_float endlich
+
+
 def parse_client_message(raw: str) -> ClientMessage:
     """Text des Browsers → typisierte Nachricht; ungültige Struktur → ``MessageError``.
 
@@ -465,6 +549,17 @@ def parse_client_message(raw: str) -> ClientMessage:
     unbekannter Nachrichtentyp: None
     unbekannter Nachrichtentyp: 5
     id muss ein nicht-leerer Text sein, erhalten int
+
+    F-35: Tief verschachtelte Werte gelangen nicht in die Antwort:
+
+    >>> deep = "[" * 8000 + "]" * 8000
+    >>> for raw in ('{"type": "ping", "id": ' + deep + '}', deep):
+    ...     try:
+    ...         parse_client_message(raw)
+    ...     except MessageError as exc:
+    ...         print(exc)
+    ping: id muss null, Zahl oder Text sein, erhalten list
+    ungültige Nachricht: JSON-Objekt erwartet
     """
     message = decode(raw)
     kind = message.get("type")
@@ -473,7 +568,7 @@ def parse_client_message(raw: str) -> ClientMessage:
     _check_fields(message, kind)
     match kind:
         case "ping":
-            return Ping(message.get("id"))
+            return Ping(_ping_id(message.get("id")))
         case "command":
             return CommandAction(build_command(message["name"], message["args"]))
         case "move_object":

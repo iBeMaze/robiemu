@@ -1,0 +1,7 @@
+{
+  "name": "frei",
+  "arena": {"width": 2.0, "height": 1.5},
+  "robot_start": {"x": 0.6, "y": 0.75, "heading": 0.0},
+  "obstacles": [],
+  "markings": []
+}

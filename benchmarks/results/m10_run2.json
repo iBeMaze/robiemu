@@ -1,0 +1,631 @@
+{
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.3.3-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "processor": "13th Gen Intel(R) Core(TM) i7-1360P",
+    "cpus": 16,
+    "browser": "Chromium 158.0.8127.88 Built from source for Fedora release 45 (Forty Five)",
+    "date": "2026-12-07 20:15:39 +0100",
+    "load_average_before": [
+      3.32,
+      2.42,
+      1.82
+    ],
+    "system_cpu_busy_percent_before": 12.4,
+    "top_processes_before_cpu_percent_command": [
+      "104.2 Isolated",
+      "31.8 firefox",
+      "28.8 RDD",
+      "6.9 Hyprland",
+      "3.0 claude"
+    ],
+    "robiemu_processes_before": [],
+    "physics_hz": 100,
+    "broadcast_hz": 30
+  },
+  "duration_s": 20.0,
+  "criteria": {
+    "tcp_median_ms": 1.0,
+    "tcp_p99_ms": 5.0,
+    "realtime_deviation_percent": 1.0,
+    "browser_rendered_per_s": 25.0
+  },
+  "results": [
+    {
+      "name": "free_drive",
+      "description": "Freie Kreisfahrt, Sensorabfrage und Motorbefehl abwechselnd ohne Pause, 1 Browser",
+      "scene": "example",
+      "tcp_kind": "free",
+      "window_s": 20.02,
+      "tcp": {
+        "count": 328636,
+        "median_ms": 0.0355,
+        "p95_ms": 0.1207,
+        "p99_ms": 0.3306,
+        "max_ms": 16.2105,
+        "requests_per_s": 16431.7637,
+        "duration_s": 20.0
+      },
+      "tcp_client_cpu_percent": 19.5,
+      "realtime": {
+        "steps": 2002,
+        "step_time_s": 20.02,
+        "sim_time_delta_s": 20.02,
+        "deviation_percent": -0.001,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 16.24,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.02,
+        "generated_per_s": 30.02,
+        "sent_per_s_all_browsers": 30.02,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 38.57,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.02,
+            "rendered_per_s": 30.02,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 98.8,
+      "cache_hits": 162917,
+      "cache_misses": 2002,
+      "server_cpu_percent": 89.1,
+      "load_average": [
+        3.3,
+        2.42,
+        1.82,
+        3.78,
+        2.59,
+        1.89
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.736 s, Physikschritte 2173, Schrittzeit 21.730 s (Abweichung -0.03 %), Simulationszeit 21.730 s, verworfen 0.000 s, max. Loop-Abstand 16.2 ms, Sensor-Cache 162921 Treffer / 2033 Berechnungen (98.8 % Treffer)\nBroadcast: 652 Takte, 635 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 38.6 ms; Hub: 636 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "blocked",
+      "description": "Robi fährt gegen eine Wand (blockiert), drive/getDistSensorValues ohne Pause, 1 Browser",
+      "scene": "wall_contact",
+      "tcp_kind": "blocked",
+      "window_s": 20.023,
+      "tcp": {
+        "count": 321586,
+        "median_ms": 0.0347,
+        "p95_ms": 0.1157,
+        "p99_ms": 0.2514,
+        "max_ms": 12.9301,
+        "requests_per_s": 16078.5681,
+        "duration_s": 20.0009
+      },
+      "tcp_client_cpu_percent": 18.7,
+      "realtime": {
+        "steps": 2004,
+        "step_time_s": 20.04,
+        "sim_time_delta_s": 20.04,
+        "deviation_percent": 0.087,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 20.64,
+        "loop_long_gaps": 1,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.02,
+        "generated_per_s": 30.02,
+        "sent_per_s_all_browsers": 30.02,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 34.14,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.02,
+            "rendered_per_s": 30.02,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 100.0,
+      "cache_hits": 161394,
+      "cache_misses": 0,
+      "server_cpu_percent": 89.4,
+      "load_average": [
+        3.8,
+        2.62,
+        1.9,
+        4.15,
+        2.77,
+        1.97
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 24.760 s, Physikschritte 2475, Schrittzeit 24.750 s (Abweichung -0.04 %), Simulationszeit 24.750 s, verworfen 0.000 s, max. Loop-Abstand 20.6 ms, Sensor-Cache 161503 Treffer / 17 Berechnungen (100.0 % Treffer)\nBroadcast: 742 Takte, 726 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.4 ms; Hub: 727 Snapshots gesendet, 0 ersetzt, 12 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "sensor_continuous",
+      "description": "Kreisfahrt, getDistSensorValues ohne Pause, 1 Browser",
+      "scene": "example",
+      "tcp_kind": "sensor",
+      "window_s": 20.027,
+      "tcp": {
+        "count": 362742,
+        "median_ms": 0.0316,
+        "p95_ms": 0.1012,
+        "p99_ms": 0.2229,
+        "max_ms": 16.2358,
+        "requests_per_s": 18137.0882,
+        "duration_s": 20.0
+      },
+      "tcp_client_cpu_percent": 21.1,
+      "realtime": {
+        "steps": 2002,
+        "step_time_s": 20.02,
+        "sim_time_delta_s": 20.02,
+        "deviation_percent": -0.035,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 16.28,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 29.96,
+        "generated_per_s": 29.96,
+        "sent_per_s_all_browsers": 29.96,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 33.56,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 29.96,
+            "rendered_per_s": 29.96,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.4,
+      "cache_hits": 361341,
+      "cache_misses": 2001,
+      "server_cpu_percent": 88.9,
+      "load_average": [
+        4.15,
+        2.77,
+        1.97,
+        4.12,
+        2.85,
+        2.01
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.834 s, Physikschritte 2183, Schrittzeit 21.830 s (Abweichung -0.02 %), Simulationszeit 21.830 s, verworfen 0.000 s, max. Loop-Abstand 16.3 ms, Sensor-Cache 361347 Treffer / 2032 Berechnungen (99.4 % Treffer)\nBroadcast: 654 Takte, 636 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.1 ms; Hub: 637 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "sensor_low_hit",
+      "description": "Kreisfahrt, getDistSensorValues alle 10 ms (Cache-Treffer selten), 1 Browser",
+      "scene": "example",
+      "tcp_kind": "sensor_paced_10ms",
+      "window_s": 20.011,
+      "tcp": {
+        "count": 1864,
+        "median_ms": 0.6394,
+        "p95_ms": 0.8325,
+        "p99_ms": 1.0586,
+        "max_ms": 13.4699,
+        "requests_per_s": 93.1717,
+        "duration_s": 20.0061
+      },
+      "tcp_client_cpu_percent": 1.0,
+      "realtime": {
+        "steps": 2001,
+        "step_time_s": 20.01,
+        "sim_time_delta_s": 20.01,
+        "deviation_percent": -0.004,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 17.31,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.03,
+        "generated_per_s": 30.03,
+        "sent_per_s_all_browsers": 30.03,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 37.99,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.03,
+            "rendered_per_s": 30.03,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 21.2,
+      "cache_hits": 522,
+      "cache_misses": 1943,
+      "server_cpu_percent": 11.5,
+      "load_average": [
+        4.19,
+        2.89,
+        2.03,
+        3.91,
+        2.91,
+        2.06
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.753 s, Physikschritte 2175, Schrittzeit 21.750 s (Abweichung -0.01 %), Simulationszeit 21.750 s, verworfen 0.000 s, max. Loop-Abstand 17.3 ms, Sensor-Cache 526 Treffer / 1974 Berechnungen (21.0 % Treffer)\nBroadcast: 652 Takte, 635 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 38.0 ms; Hub: 636 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "pipelined_16",
+      "description": "Kreisfahrt, Blöcke à 16 Requests gepipelint, 1 Browser",
+      "scene": "example",
+      "tcp_kind": "pipelined_16",
+      "window_s": 20.071,
+      "tcp": {
+        "count": 1209520,
+        "median_ms": 0.139,
+        "p95_ms": 0.4012,
+        "p99_ms": 1.0023,
+        "max_ms": 15.1407,
+        "requests_per_s": 60474.9309,
+        "duration_s": 20.0004
+      },
+      "tcp_client_cpu_percent": 16.0,
+      "realtime": {
+        "steps": 2007,
+        "step_time_s": 20.07,
+        "sim_time_delta_s": 20.07,
+        "deviation_percent": -0.003,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 15.03,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 29.99,
+        "generated_per_s": 29.99,
+        "sent_per_s_all_browsers": 29.99,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 34.49,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 29.99,
+            "rendered_per_s": 29.99,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.7,
+      "cache_hits": 603360,
+      "cache_misses": 2002,
+      "server_cpu_percent": 91.6,
+      "load_average": [
+        3.91,
+        2.91,
+        2.06,
+        4.4,
+        3.08,
+        2.13
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.849 s, Physikschritte 2184, Schrittzeit 21.840 s (Abweichung -0.04 %), Simulationszeit 21.840 s, verworfen 0.000 s, max. Loop-Abstand 15.0 ms, Sensor-Cache 603364 Treffer / 2033 Berechnungen (99.7 % Treffer)\nBroadcast: 655 Takte, 636 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.5 ms; Hub: 637 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "pipelined_100",
+      "description": "Kreisfahrt, Blöcke à 100 Requests gepipelint, 1 Browser",
+      "scene": "example",
+      "tcp_kind": "pipelined_100",
+      "window_s": 20.075,
+      "tcp": {
+        "count": 1860400,
+        "median_ms": 0.5173,
+        "p95_ms": 1.58,
+        "p99_ms": 2.3825,
+        "max_ms": 19.6224,
+        "requests_per_s": 93018.481,
+        "duration_s": 20.0003
+      },
+      "tcp_client_cpu_percent": 16.4,
+      "realtime": {
+        "steps": 2008,
+        "step_time_s": 20.08,
+        "sim_time_delta_s": 20.08,
+        "deviation_percent": 0.025,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 13.9,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.04,
+        "generated_per_s": 30.04,
+        "sent_per_s_all_browsers": 30.04,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 33.69,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.04,
+            "rendered_per_s": 30.04,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.8,
+      "cache_hits": 928800,
+      "cache_misses": 2003,
+      "server_cpu_percent": 92.5,
+      "load_average": [
+        4.29,
+        3.08,
+        2.14,
+        4.12,
+        3.12,
+        2.17
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.843 s, Physikschritte 2184, Schrittzeit 21.840 s (Abweichung -0.02 %), Simulationszeit 21.840 s, verworfen 0.000 s, max. Loop-Abstand 13.9 ms, Sensor-Cache 928804 Treffer / 2033 Berechnungen (99.8 % Treffer)\nBroadcast: 655 Takte, 636 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.4 ms; Hub: 637 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "two_browsers",
+      "description": "Kreisfahrt, Sensorabfragen ohne Pause, 2 Browser",
+      "scene": "example",
+      "tcp_kind": "sensor",
+      "window_s": 20.029,
+      "tcp": {
+        "count": 585955,
+        "median_ms": 0.0234,
+        "p95_ms": 0.064,
+        "p99_ms": 0.1469,
+        "max_ms": 10.4183,
+        "requests_per_s": 29297.7307,
+        "duration_s": 20.0
+      },
+      "tcp_client_cpu_percent": 21.1,
+      "realtime": {
+        "steps": 2003,
+        "step_time_s": 20.03,
+        "sim_time_delta_s": 20.03,
+        "deviation_percent": 0.005,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 19.77,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 29.96,
+        "generated_per_s": 29.96,
+        "sent_per_s_all_browsers": 59.91,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 33.57,
+        "browsers_dropped": 0,
+        "clients_at_end": 2,
+        "browsers": [
+          {
+            "received_per_s": 29.96,
+            "rendered_per_s": 30.01,
+            "replaced_before_render": 0
+          },
+          {
+            "received_per_s": 29.96,
+            "rendered_per_s": 30.01,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.7,
+      "cache_hits": 584555,
+      "cache_misses": 2000,
+      "server_cpu_percent": 90.3,
+      "load_average": [
+        4.12,
+        3.12,
+        2.17,
+        3.44,
+        3.03,
+        2.16
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 22.231 s, Physikschritte 2223, Schrittzeit 22.230 s (Abweichung -0.01 %), Simulationszeit 22.230 s, verworfen 0.000 s, max. Loop-Abstand 19.8 ms, Sensor-Cache 584575 Treffer / 2031 Berechnungen (99.7 % Treffer)\nBroadcast: 666 Takte, 649 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.4 ms; Hub: 1286 Snapshots gesendet, 0 ersetzt, 20 Antworten, 0 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "fast_and_blocked",
+      "description": "Kreisfahrt, Sensorabfragen ohne Pause, 1 Browser + 1 nicht lesender Browser",
+      "scene": "example",
+      "tcp_kind": "sensor",
+      "window_s": 20.025,
+      "tcp": {
+        "count": 562782,
+        "median_ms": 0.024,
+        "p95_ms": 0.0707,
+        "p99_ms": 0.1505,
+        "max_ms": 14.254,
+        "requests_per_s": 28139.0831,
+        "duration_s": 20.0
+      },
+      "tcp_client_cpu_percent": 20.9,
+      "realtime": {
+        "steps": 2003,
+        "step_time_s": 20.03,
+        "sim_time_delta_s": 20.03,
+        "deviation_percent": 0.026,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 15.75,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.01,
+        "generated_per_s": 30.01,
+        "sent_per_s_all_browsers": 48.89,
+        "replaced_on_server": 29,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 34.42,
+        "browsers_dropped": 1,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.01,
+            "rendered_per_s": 29.96,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.6,
+      "cache_hits": 561381,
+      "cache_misses": 2002,
+      "server_cpu_percent": 90.4,
+      "load_average": [
+        3.24,
+        3.0,
+        2.16,
+        3.68,
+        3.11,
+        2.21
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.726 s, Physikschritte 2172, Schrittzeit 21.720 s (Abweichung -0.03 %), Simulationszeit 21.720 s, verworfen 0.000 s, max. Loop-Abstand 15.7 ms, Sensor-Cache 561385 Treffer / 2033 Berechnungen (99.6 % Treffer)\nBroadcast: 651 Takte, 634 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.4 ms; Hub: 1046 Snapshots gesendet, 29 ersetzt, 10 Antworten, 1 Browser entfernt",
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    },
+    {
+      "name": "browser_churn",
+      "description": "Kreisfahrt, Sensorabfragen ohne Pause, 1 Browser + 5 Browser-Verbindungen/s auf- und abgebaut",
+      "scene": "example",
+      "tcp_kind": "sensor",
+      "window_s": 20.026,
+      "tcp": {
+        "count": 631308,
+        "median_ms": 0.023,
+        "p95_ms": 0.0602,
+        "p99_ms": 0.1253,
+        "max_ms": 9.5099,
+        "requests_per_s": 31565.364,
+        "duration_s": 20.0
+      },
+      "tcp_client_cpu_percent": 20.6,
+      "realtime": {
+        "steps": 2002,
+        "step_time_s": 20.02,
+        "sim_time_delta_s": 20.02,
+        "deviation_percent": -0.028,
+        "dropped_s": 0.0,
+        "loop_max_gap_ms": 12.7,
+        "loop_long_gaps": 0,
+        "paused": false
+      },
+      "snapshots": {
+        "broadcast_ticks_per_s": 30.01,
+        "generated_per_s": 30.01,
+        "sent_per_s_all_browsers": 35.01,
+        "replaced_on_server": 0,
+        "skipped_ticks": 0,
+        "broadcast_max_gap_ms": 33.97,
+        "browsers_dropped": 0,
+        "clients_at_end": 1,
+        "browsers": [
+          {
+            "received_per_s": 30.01,
+            "rendered_per_s": 30.01,
+            "replaced_before_render": 0
+          }
+        ]
+      },
+      "cache_hit_rate_percent": 99.7,
+      "cache_hits": 630008,
+      "cache_misses": 2001,
+      "server_cpu_percent": 91.0,
+      "load_average": [
+        3.68,
+        3.11,
+        2.21,
+        3.35,
+        3.07,
+        2.22
+      ],
+      "server_summary": "RobiEmu beendet. Laufzeit 21.727 s, Physikschritte 2172, Schrittzeit 21.720 s (Abweichung -0.03 %), Simulationszeit 21.720 s, verworfen 0.000 s, max. Loop-Abstand 12.7 ms, Sensor-Cache 630013 Treffer / 2036 Berechnungen (99.7 % Treffer)\nBroadcast: 651 Takte, 634 Snapshots erzeugt, 0 Takte übersprungen, max. Taktabstand 34.2 ms; Hub: 741 Snapshots gesendet, 0 ersetzt, 10 Antworten, 0 Browser entfernt",
+      "churn": {
+        "cycles": 106,
+        "errors": [],
+        "per_s": 5.0
+      },
+      "console_problems": [],
+      "page_exceptions": [],
+      "acceptance": {
+        "tcp_median_ok": true,
+        "tcp_p99_ok": true,
+        "realtime_ok": true,
+        "browser_rate_ok": true
+      }
+    }
+  ],
+  "all_ok": true
+}

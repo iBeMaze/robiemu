@@ -44,7 +44,7 @@ VIEWPORTS = [(1920, 1080), (1280, 800), (900, 900), (420, 860)]
 @pytest.fixture()
 def page(web_server):
     simulation = Simulation(example_scene())
-    port = web_server(create_app(Settings(), simulation))
+    port = web_server(create_app(Settings(), simulation, with_runtime=False))
     browser = cdp.Browser(BROWSER)
     try:
         browser.viewport(1280, 800)
@@ -112,7 +112,9 @@ def test_view_follows_actions_and_shows_sensor_inside_obstacle(page) -> None:
     browser, _, simulation = page
     browser.evaluate("window.robiemu.send({type: 'move_object', id: 'robot', x: 0.58, y: 0.3})")
     browser.evaluate("window.robiemu.send({type: 'rotate_object', id: 'robot', angle: 0.5})")
-    browser.wait_for("document.getElementById('robot-pose').textContent.startsWith('x 0.580')")
+    # Beide Snapshots abwarten: Seit M10 wird pro Frame dargestellt, dazwischen kann ein Frame liegen.
+    browser.wait_for("(t => t.startsWith('x 0.580') && t.endsWith('28.6°'))"
+                     "(document.getElementById('robot-pose').textContent)")
     assert _count(browser, "#scene .sensor--inside") >= 1           # SEN-11: kein Strahl, Markierung
     assert _count(browser, "#scene .robot--overlap") == 1
     inside = browser.evaluate("[...document.querySelectorAll('#scene .sensor--inside')].map(c => +c.dataset.index)")

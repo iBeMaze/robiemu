@@ -212,6 +212,59 @@ robi_api.md §2.2).
   Socket des Slow-Client-Tests (`settimeout` vor dem Handshake). In Prompt 036
   wurden W3/W9/W11 wiederholt: je 1 failed nach ~5 s, kein Hänger.
 
+### 4.4 Gemeinsamer Betrieb (M10, Prompt 040)
+
+Die vollständige App aus der Composition Root läuft in einem echten
+uvicorn-Server (Thread, freie Ports). Browser sind `websockets`-Clients
+(Kontextmanager, unbegrenzte Empfangswarteschlange, damit „neuester
+Snapshot“ nicht durch Gegendruck veraltet); das Steuerprogramm ist die
+unveränderte Original-RobiAPI bzw. ein Raw-Socket. Alle Empfänge haben
+Timeouts (5 s). Prüfungen auf Bewegung warten auf eine Bedingung der
+Simulationszeit (z. B. „+1 s“), nicht auf „die nächste Nachricht“.
+
+`tests/integration/test_combined.py` (15 Tests):
+- eine Simulation für Runtime, TCP-Server und Web-Controller;
+- TCP-Verbindung ändert den Status (`client_connected`, gebundener Port,
+  Peer), Trennen stoppt die Motoren und setzt `idle`; erneutes Verbinden
+  ohne Neustart;
+- Motorbefehle bewegen den Robi; Simulationszeit, Encoder und Sensorwerte
+  ändern sich;
+- Snapshots mit 25–35/s; ohne Browser werden keine Snapshots erzeugt;
+  mehrere Browser sehen dieselbe Simulation;
+- OQ-25: Motor- und LED-Befehle aus dem Browser bei verbundenem TCP-Client
+  abgelehnt, `stop` erlaubt, danach wirken TCP-Befehle weiter;
+- Pause hält Pose, Encoder und Zeit an, Broadcast und TCP-Sensorabfragen
+  laufen weiter; Reset und Szenenwechsel erhalten Pause und Verbindungsstatus;
+- `pong`/`error` gehen zwischen periodischen Snapshots nicht verloren;
+  langsamer Browser blockiert schnellen nicht; Browser verbinden und trennen
+  während des Broadcasts;
+- F-36: entfernter Browser kann den Zustand nicht mehr ändern;
+- kontrolliertes Herunterfahren mit offenen TCP- und WebSocket-Verbindungen
+  (Motorstopp, alle Tasks beendet, Verbindungen geschlossen).
+
+`tests/integration/test_runtime_lifecycle.py` (14 Tests): F-32 (belegter
+Port, Abbruch während Start und Stop, Fehler in `tcp.close()`, doppelter
+Start, Port freigegeben), Ausfall von Hintergrund-Tasks (Sim-Absturz genau
+einmal gemeldet, normales Ende, keine unbeobachtete Task-Exception, headless
+Exit-Code 1), Webserver (Exit-Code 1 bei belegtem TCP-Port und bei
+Sim-Absturz), F-15 (Konfiguration mit `WEB_CONCURRENCY=4` → 1 Worker; echter
+Start mit `WEB_CONCURRENCY=4` → ein Prozess ohne Kindprozesse, Exit-Code 0
+nach SIGTERM).
+
+`tests/unit/test_realtime.py` (11 Tests) und Doctests: F-33 (dt = 0,01 s,
+max_steps = 5, elapsed = 0,105 s → 5 Schritte, dropped 0,05 s, pending
+0,005 s), Zeitbilanz über je 5000 zufällige Aufrufe, Broadcast-Zeitplan ohne
+Drift und ohne Nachholserie. F-35: Doctests in `messages` und angepasste
+Integrationserwartung.
+
+**Mutationsproben M10 (Prompt 040):** 20 Mutationen der neuen Komponenten
+(F-33, Zeitplan, Broadcast ohne Browser bzw. ohne Senden, F-35 ×3, F-36 ×2,
+F-32 ×2, Ausfall nicht gemeldet, TCP-Status, Peer setzen/zurücksetzen, F-15,
+Runtime nicht gestartet, zweite Simulation, Darstellungszähler, Sim-Absturz
+beendet Webserver nicht): **20/20 erkannt**, keine durch Hänger; alle Dateien
+per SHA-256 wiederhergestellt, `git status` unverändert, keine Prozesse oder
+Browserprofile übrig.
+
 ## 5. View
 
 Die View enthält keine Physik (ADR-07). Ihre Korrektheit hängt am
@@ -286,6 +339,43 @@ Ergebnis:
 
 E2E-Tests laufen in Echtzeit. Sie sind deshalb als `e2e` markiert und laufen
 nicht bei jedem Testlauf ⚑ OQ-01 (Programmliste).
+
+**Umgesetzt in M10 (Prompt 040): `pendeln`.** Abweichend vom ursprünglichen
+Plan wird das Programm **nicht** nach `tests/fixtures/programs/` kopiert,
+weil die Notebooks (wie RobiAPI) ohne Freigabe nicht ins Repository gehören.
+`tools/run_robi_program.py` prüft die SHA-256 von `RobiV0_Abgabe.ipynb`,
+`RobiAPI.py`, `Verbindung.py` und `Sanduhr.py` in `references/` und führt
+die Notebook-Zelle mit `class Robi` **unverändert** aus (wie Jupyter, mit
+`__name__ == "__main__"`). Startparameter sind nur Host, Port und das
+Argument von `pendeln`. Ohne Referenzunterlagen oder Chromium wird der Test
+übersprungen.
+
+`tests/integration/test_e2e_pendeln.py` (`pytest -m e2e`): Server per
+`python -m robiemu` mit `scenes/frei.json`, `pendeln(1)` als eigener
+Prozess, Beobachtung im echten Chromium und über den WebSocket. Geprüft:
+Programm endet mit Exit-Code 0 nach 17–25 s; Motorfolge
+`0, 100, 0, −50, 0, 100, 0, −50, 0`; Verbindung `idle → in use → idle`;
+Vorwärts = +x; grösste Auslenkung = 2 s · v_max (±5 mm); Endposition =
+Start (±5 mm), Richtung unverändert; im Browser angezeigte Pose folgt der
+Bewegung und endet bei x 0.600; ≥ 25 dargestellte Snapshots/s; Konsole
+ohne Fehler.
+
+### 6.1 Manuelle Abnahme M10 durch den Benutzer
+
+> **Manuelle Abnahme durch den Benutzer, kein KI-generiertes Testergebnis.**
+> Der Benutzer hat M10 am **07.12.2026** persönlich getestet und verifiziert
+> (Quelle: Prompt 043 im Prompt-Tagebuch):
+>
+> - Das originale Steuerprogramm `pendeln` ausgeführt.
+> - Die Bewegung des Roboters im Browser beobachtet; der Roboter hat korrekt
+>   gependelt.
+> - Die manuelle funktionale Abnahme von M10 ist damit erfolgreich
+>   abgeschlossen.
+
+Weitere manuelle Prüfpunkte wurden vom Benutzer nicht gemeldet und sind hier
+deshalb nicht aufgeführt. Die automatisierten Ergebnisse (E2E mit Chromium,
+gemeinsamer Betrieb, Performance) stehen getrennt in §4.4, §6 und
+performance.md §3.
 
 ## 7. Qualitätsmetriken
 

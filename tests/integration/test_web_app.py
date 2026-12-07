@@ -45,7 +45,7 @@ def simulation() -> Simulation:
 
 @pytest.fixture()
 def client(simulation: Simulation) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(), simulation)) as test_client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as test_client:
         yield test_client
 
 
@@ -243,7 +243,7 @@ def test_snapshot_reports_sensor_inside_obstacle_sen11(client: TestClient, simul
 
 def test_walls_follow_arena_setting(simulation: Simulation) -> None:
     scene = replace(example_scene(), name="offen", arena=replace(example_scene().arena, walls=False))
-    with TestClient(create_app(Settings(), Simulation(scene))) as client:
+    with TestClient(create_app(Settings(), Simulation(scene), with_runtime=False)) as client:
         with open_ws(client) as (_, _, snap):
             pass
     assert snap["scene"]["arena"]["walls"] is False and snap["walls"] == []
@@ -306,7 +306,7 @@ def test_load_scene_from_catalog_only(tmp_path: Path) -> None:
     """Nur bekannte Namen; der Startname aus --scene ist enthalten, Pfade sind keine Namen."""
     start = replace(example_scene(), name="wand", obstacles=())
     simulation = Simulation(start)
-    with TestClient(create_app(Settings(), simulation)) as client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as client:
         with open_ws(client) as (session, _, snap):
             assert snap["scene"]["name"] == "wand"
             simulation.drive(30)
@@ -330,7 +330,7 @@ def test_load_scene_from_settings_scene_file(tmp_path: Path) -> None:
         "robot_start": {"x": 0.3, "y": 0.5, "heading": 0.0},
         "obstacles": [{"id": "w", "shape": {"type": "rect", "x": 0.5, "y": 0.0, "w": 0.05, "h": 1.0}}],
     }), encoding="utf-8")
-    app = create_app(Settings(scene_path=str(path)))
+    app = create_app(Settings(scene_path=str(path)), with_runtime=False)
     assert app.state.simulation.scene.name == "wand"
     with TestClient(app) as client:
         with open_ws(client) as (session, _, snap):
@@ -347,7 +347,7 @@ def test_load_scene_from_settings_scene_file(tmp_path: Path) -> None:
 def test_manual_drive_rejected_while_tcp_client_connected(simulation: Simulation, name, args) -> None:
     simulation.set_client_connected(True)
     simulation.drive(40)                                            # das Steuerprogramm fährt
-    with TestClient(create_app(Settings(), simulation)) as client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as client:
         with open_ws(client) as (session, _, snap):
             assert snap["connection"]["client_connected"] is True
             error = send(session, {"type": "command", "name": name, "args": args})
@@ -362,7 +362,7 @@ def test_pattern_led_rejected_while_tcp_client_connected(simulation: Simulation,
     simulation.set_client_connected(True)
     simulation.set_pattern_led(1, 2, True)                           # vom Steuerprogramm gesetzt
     before = simulation.state.pattern_leds
-    with TestClient(create_app(Settings(), simulation)) as client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as client:
         with open_ws(client) as (session, _, _):
             for row, col in ((1, 2), (0, 0)):
                 error = send(session, {"type": "command", "name": "setPatternLED", "args": [row, col, on]})
@@ -376,7 +376,7 @@ def test_pattern_led_rejected_while_tcp_client_connected(simulation: Simulation,
 
 def test_lock_ends_when_tcp_client_disconnects(simulation: Simulation) -> None:
     """Die Sperre ist kein Latch: Nach dem Trennen sind Fahr- und LED-Befehle wieder erlaubt."""
-    with TestClient(create_app(Settings(), simulation)) as client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as client:
         with open_ws(client) as (session, _, _):
             simulation.set_client_connected(True)
             assert send(session, {"type": "command", "name": "setPatternLED", "args": [0, 1, True]})["type"] == "error"
@@ -391,7 +391,7 @@ def test_lock_ends_when_tcp_client_disconnects(simulation: Simulation) -> None:
 def test_stop_and_other_actions_allowed_while_tcp_client_connected(simulation: Simulation) -> None:
     simulation.set_client_connected(True)
     simulation.drive(40)
-    with TestClient(create_app(Settings(), simulation)) as client:
+    with TestClient(create_app(Settings(), simulation, with_runtime=False)) as client:
         with open_ws(client) as (session, _, _):
             assert send(session, {"type": "command", "name": "stop", "args": []})["robot"]["motors"] == \
                 {"left": 0, "right": 0}
@@ -450,7 +450,7 @@ INVALID = [
     ('{"type": "command", "name": "drive", "args": ["50"]}', "muss eine Zahl sein"),
     ('{"type": "command", "name": "drive", "args": [NaN]}', "NaN ist kein gültiges JSON"),
     ('{"type": "command", "name": "drive", "args": [Infinity]}', "Infinity ist kein gültiges JSON"),
-    ('{"type": "command", "name": "drive", "args": [1e999]}', "muss endlich sein"),
+    ('{"type": "command", "name": "drive", "args": [1e999]}', "Zahl ausserhalb des Wertebereichs"),   # F-35: schon beim Dekodieren
     ('{"type": "command", "name": "drive", "args": [' + "9" * 400 + "]}", "muss endlich sein"),
     ('{"type": "command", "name": "setPatternLED", "args": [4, 0, true]}', "LED-Position"),
     ('{"type": "command", "name": "setPatternLED", "args": [0, 1.5, true]}', "Ganzzahl"),

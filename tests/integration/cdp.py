@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -45,6 +46,7 @@ class Browser:
              "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions",
              f"--window-size={width},{height}", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "TMPDIR": str(scratch)},
+            start_new_session=True,               # eigene Prozessgruppe: close() beendet auch alle Kindprozesse
         )
         self.console: list[dict[str, Any]] = []
         self.exceptions: list[str] = []
@@ -157,4 +159,25 @@ class Browser:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
-        shutil.rmtree(self.profile, ignore_errors=True)
+        self._kill_group()
+        # Erst löschen, wenn kein Kindprozess mehr ins Profil schreiben kann; kurz wiederholen,
+        # falls ein Kindprozess gerade noch eine Datei angelegt hat (sonst bleibt ein Rest in /tmp).
+        for _ in range(20):
+            shutil.rmtree(self.profile, ignore_errors=True)
+            if not self.profile.exists():
+                break
+            time.sleep(0.05)
+
+    def _kill_group(self) -> None:
+        """Beendet verbliebene Kindprozesse (Renderer, Zygote, …) der Chromium-Prozessgruppe."""
+        try:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            return
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(self.process.pid, 0)
+            except (ProcessLookupError, PermissionError):
+                return
+            time.sleep(0.02)

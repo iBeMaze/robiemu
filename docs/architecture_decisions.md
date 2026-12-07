@@ -23,10 +23,11 @@
 | ADR-14 | Entwurf top-down, Implementierung bottom-up | vorgeschlagen |
 | ADR-15 | SI-Einheiten und mathematisches Koordinatensystem im Model | festgelegt (Prompt 005); Dokumente nachziehen in Paket 4 |
 | ADR-16 | Zeilentrenner: an CR oder LF trennen, leere Zeilen verwerfen | **festgelegt** (Prompt 025), umgesetzt in M7b |
-| ADR-17 | Eine Runtime für headless (M8) und Webapp (M10) | vorgeschlagen (Prompt 028), umgesetzt in M8 |
+| ADR-17 | Eine Runtime für headless (M8) und Webapp (M10) | vorgeschlagen (Prompt 028), umgesetzt in M8, im `lifespan` seit M10 |
 | ADR-18 | Zustandsabhängiger Sensor-Cache in der Fassade | vorgegeben (Prompt 029), umgesetzt in M8.1 |
 | ADR-19 | WebSocket-Vertrag: Struktur im Controller, Werte im Model; Szenenkatalog | vorgeschlagen und umgesetzt in M9 (Prompt 031) |
 | ADR-20 | Manuelle Fahr- und LED-Befehle gesperrt bei verbundenem TCP-Client (OQ-25) | **festgelegt** (Prompt 031, ergänzt Prompt 037), umgesetzt in M9 |
+| ADR-21 | Überwachte Hintergrund-Tasks: Ausfall beendet die Anwendung | vorgeschlagen und umgesetzt in M10 (Prompt 040) |
 
 ---
 
@@ -156,6 +157,16 @@
   werden dürfen. Antworten gehen vor dem Snapshot. In M9 wird nur nach
   Aktionen veröffentlicht; der periodische Broadcast (M10) benutzt denselben
   `publish()`.
+  **Umgesetzt in M10** (Prompt 040): `runtime.run_broadcast` taktet mit
+  30 Hz nach `realtime.BroadcastSchedule` (monotone Uhr, verpasste Takte
+  übersprungen, keine Drift). Pro Takt **ein** Snapshot, einmal kodiert, für
+  alle Browser; ohne Browser wird nichts erzeugt. Aktions-Snapshots belegen
+  denselben Platz (latest wins). Ein vom Hub entfernter Browser löst keine
+  Aktion mehr aus (F-36, `hub.receive`). Die View stellt pro Bildschirm-Frame
+  dar (`requestAnimationFrame`); Zähler unterscheiden empfangene und
+  dargestellte Snapshots. Gemessen: erzeugt, gesendet, empfangen und
+  dargestellt je ≈ 30/s, auch mit nicht lesendem zweitem Browser und
+  Verbindungswechseln (performance.md §3).
 - **Konsequenzen:** Die Grösse des Snapshots wächst mit der Szene. Sollte
   das je relevant werden, wird die statische Szene nur bei Änderungen
   gesendet. Pro Browser gibt es einen Task mehr; das ist bei wenigen lokalen
@@ -421,6 +432,12 @@
 - **Konsequenzen:** `runtime.py` ist ein I/O-Einstiegspunkt (Doctest-Ausnahme).
   Die reine Zeitlogik liegt in `realtime.py`. `Runtime.stop()` beendet zuerst
   den TCP-Server (Motorstopp), dann die Sim-Loop.
+- **Umsetzung M10 (Prompt 040):** `app.create_app` startet im `lifespan`
+  dieselbe `Runtime` mit **derselben** Simulation wie der Web-Controller und
+  hängt den Broadcast mit `Runtime.spawn` als überwachten Task an. F-32
+  behoben (Aufräumen bei Start-Fehler und -Abbruch, `stop()` mit `finally`),
+  Ausfälle siehe ADR-21. `python -m robiemu` startet `uvicorn.Server` mit
+  genau einem Worker (F-15).
 
 ## ADR-18 – Zustandsabhängiger Sensor-Cache in der Fassade
 
@@ -498,3 +515,27 @@
   Szene einrichten.
 - **Konsequenzen:** Die Sperre liegt serverseitig in `web.actions`; die View
   (M11) kann die Fahrsteuerung zusätzlich ausgrauen, entscheidet aber nichts.
+
+## ADR-21 – Überwachte Hintergrund-Tasks: Ausfall beendet die Anwendung
+
+- **Kontext:** Sim-Loop und Broadcast laufen als asyncio-Tasks neben uvicorn
+  und dem TCP-Server. Stürzt ein solcher Task ab, bemerkt asyncio das erst
+  beim Aufräumen („Task exception was never retrieved“). Die Webseite und der
+  TCP-Server würden weiterlaufen, die Simulation aber stillstehen (Prompt 040).
+- **Entscheidung (Vorschlag, umgesetzt in M10):** `Runtime.spawn` startet
+  überwachte Tasks. Ein done-Callback holt das Ergebnis jedes Tasks ab. Endet
+  ein Task anders als durch `Runtime.stop()` (Ausnahme, normales Ende,
+  fremder Abbruch), wird der Fehler protokolliert, in `Runtime.failure`
+  festgehalten und **einmal** `on_failure` gemeldet. `python -m robiemu`
+  beendet daraufhin den Server kontrolliert mit Exit-Code 1, headless ebenso.
+- **Begründung:** Ein Emulator mit toter Simulationsschleife täuscht einen
+  funktionierenden Zustand vor (Programme bekommen Antworten, der Robi bewegt
+  sich nicht). Ein klarer Abbruch mit Log und Exit-Code ist für Benutzer und
+  Tests eindeutig.
+- **Alternativen:** Task automatisch neu starten (verdeckt Programmierfehler
+  und kann den Zustand inkonsistent lassen); Fehler nur protokollieren (App
+  läuft scheinbar weiter); Fehlerstatus im Snapshot anzeigen (möglich als
+  Ergänzung, löst das Grundproblem nicht).
+- **Konsequenzen:** Tests prüfen Absturz der Sim-Loop, normales Ende und
+  Abbruch eines Tasks sowie das Fehlen unbeobachteter Task-Exceptions
+  (`tests/integration/test_runtime_lifecycle.py`).

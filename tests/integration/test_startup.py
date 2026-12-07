@@ -20,7 +20,7 @@ def _free_port() -> int:
 def test_python_m_robiemu_serves_start_page() -> None:
     port = _free_port()
     process = subprocess.Popen(
-        [sys.executable, "-m", "robiemu", "--http-port", str(port)],
+        [sys.executable, "-m", "robiemu", "--http-port", str(port), "--tcp-port", "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

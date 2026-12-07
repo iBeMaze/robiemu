@@ -6177,3 +6177,673 @@ Der Eintrag zum Commit-Prompt wird vor dem Commit ausgefüllt, damit er im selbe
 ### Manuelle Verifikation durch den Benutzer
 
 _ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 040 – M10: Runtime im Webserver, 30-Hz-Broadcast, F-15/F-32/F-33/F-35/F-36, pendeln E2E, kombinierte Performance-Abnahme
+
+<!-- prompt-meta: {"number": 40, "sha256": "fb2d20ab7dbb1c28fbdf2ba511ea80c53c59be9587a190ef938f21b9f3f35543", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T19:41:23+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 19:41:23 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M9 wurde unabhängig anhand des GitHub-Commits f612ca8631be2c528e5325638010df7a436d194f überprüft und wird endgültig freigegeben.
+
+Die Ergänzungen im Prompt-Tagebuch aus Eintrag 037 und 038 werden mit dem nächsten Meilenstein committet. Kein separater Commit und keine Wiederholung bereits abgeschlossener Arbeiten aus M9.
+
+Beginne mit M10 gemäss implementation_plan.md, problem_decomposition.md, architecture.md, ADR-07, ADR-17 und test_strategy.md.
+
+**1. Ziel**
+
+RobiEmu soll mit einem einzigen Startbefehl die Weboberfläche, die Echtzeit-Simulation und den TCP-Server bereitstellen.
+
+Ein originales Robi-Steuerprogramm soll sich über localhost:3000 verbinden und den Robi sichtbar in Echtzeit im Browser bewegen können.
+
+**2. Runtime-Integration**
+
+Verwende die bereits implementierte Runtime aus M8.
+
+- Integriere Runtime.start() und Runtime.stop() in den FastAPI-Lifespan.
+- Verwende exakt dieselbe Simulation-Instanz für Runtime, TCP-Server und Web Controller.
+- Keine zusätzliche Simulation oder zweite Simulationsschleife.
+- Physiktakt weiterhin 100 Hz beziehungsweise 10 ms.
+- Sämtliche Zugriffe auf das Model innerhalb derselben Event-Loop.
+- Keine zusätzlichen Threads für die Simulation.
+- Headless-Betrieb muss weiterhin unverändert funktionieren.
+- Standardmässig HTTP-Port 8000 und TCP-Port 3000.
+- Konfiguration und Port 0 weiterhin unterstützen.
+- Tatsächlich gebundenen TCP-Port und Peer-Adresse über Controller-/Runtime-Metadaten im Snapshot bereitstellen.
+- Verbindungsstatus idle beziehungsweise in use korrekt anzeigen.
+
+**3. F-15, F-32 und F-33 beheben**
+
+F-15:
+- uvicorn explizit mit einem Worker starten.
+- Sicherstellen, dass WEB_CONCURRENCY oder vergleichbare Umgebungseinstellungen nicht zu mehreren Simulationsinstanzen führen.
+- Regressionstest ergänzen.
+
+F-32:
+- Bei fehlgeschlagenem Runtime-Start alle bereits gestarteten Tasks und geöffneten Ressourcen zuverlässig freigeben.
+- Insbesondere einen bereits belegten TCP-Port testen.
+- Fehler beim Herunterfahren des TCP-Servers dürfen das Beenden der Simulationsschleife nicht verhindern.
+- Auch Fehler und Cancellation während Start und Stop berücksichtigen.
+- Prüfe, wie Fehler eines laufenden Hintergrund-Tasks erkannt und gemeldet werden.
+- Keine unbeobachteten Task-Exceptions oder scheinbar laufenden Anwendungen mit abgestürzter Simulationsschleife.
+
+F-33:
+- FixedStepAccumulator soll beim Überschreiten von max_steps nur die überschüssigen vollständigen Zeitschritte verwerfen.
+- Der verbleibende Bruchteil eines Zeitschritts bleibt im Akkumulator.
+- Ergänze einen Regressionstest mit dt = 0.01 s, max_steps = 5 und elapsed = 0.105 s.
+- Erwartung: 5 ausgeführte Schritte, 0.05 s dropped und 0.005 s pending.
+- Prüfe die Invariante der Zeitbilanz auch über mehrere Aufrufe.
+
+**4. Zusätzliche Review-Findings aus M9**
+
+Dokumentiere und überprüfe folgende Findings:
+
+F-35:
+Die JSON-Fehlerbehandlung ist nicht vollständig. json.loads() interpretiert beispielsweise 1e400 als Infinity. Bei einer Ping-ID wird dieser Wert unverändert in die Antwort übernommen, deren Serialisierung mit allow_nan=False fehlschlägt.
+
+Prüfe ausserdem überlange Ganzzahlen und extrem tief verschachteltes JSON.
+
+Ungültige Nachrichten sollen kontrolliert abgelehnt werden, ohne die Simulation zu verändern oder den WebSocket-Handler unkontrolliert abbrechen zu lassen. Ergänze gezielte Regressionstests. Verwende eine einfache und nachvollziehbare Validierung.
+
+F-36:
+ClientHub._drop() entfernt einen Browser aus dem Hub und schliesst ihn asynchron. Bis zum tatsächlichen Schliessen kann der Empfangs-Handler möglicherweise weitere Aktionen ausführen.
+
+Stelle sicher, dass entfernte Clients keine weiteren Zustandsänderungen auslösen können. Prüfe ausserdem, dass Sender-, Empfänger- und Close-Tasks auch bei Fehlern zuverlässig beendet werden.
+
+Ergänze Regressionstests.
+
+**5. Periodischer Snapshot-Broadcast**
+
+Implementiere einen Broadcast-Task mit einer Sollfrequenz von 30 Hz.
+
+- Bestehenden ClientHub aus M9 wiederverwenden.
+- Snapshot pro Broadcast-Zyklus genau einmal erzeugen und serialisieren.
+- Denselben Snapshot an sämtliche verbundenen Browser verteilen.
+- Keine individuelle Sensorberechnung oder Serialisierung pro Browser.
+- Bestehenden Sensor-Cache verwenden.
+- Latest-wins-Verhalten beibehalten.
+- Zuverlässige Antworten wie pong und error dürfen nicht durch Snapshots überschrieben werden.
+- Broadcast darf nicht auf einzelne Browser warten.
+- Langsame und nicht lesende Browser dürfen andere Clients nicht blockieren.
+- Sende-Timeout und begrenzte Antwort-Warteschlangen beibehalten.
+- Verbindungen während eines laufenden Broadcasts sicher hinzufügen und entfernen.
+- Zeitplanung über monotone Uhr; keine unkontrollierte zeitliche Drift oder Broadcast-Nachholserie.
+- Wenn keine Browser verbunden sind, sollen keine unnötigen Snapshots berechnet werden.
+- Bestehende Aktualisierung nach Web-Aktionen weiterhin unterstützen.
+
+Dokumentiere das Zusammenspiel von periodischen und aktionsbezogenen Snapshots.
+
+**6. Gemeinsamer Betrieb und Zustandskonsistenz**
+
+Teste insbesondere:
+
+- TCP-Verbindung verändert den Status im Browser.
+- Tatsächlich gebundener Port wird angezeigt.
+- Motorbefehle bewegen den Robi sichtbar.
+- Sensorwerte verändern sich während der Bewegung.
+- Encoder und Simulationszeit werden laufend aktualisiert.
+- Mehrere Browser sehen dieselbe Simulation.
+- Motor- und LED-Befehle aus dem Browser werden bei verbundenem TCP-Client abgelehnt.
+- Stop bleibt erlaubt.
+- Nach Stop wirken nachfolgende TCP-Befehle weiterhin.
+- Pause hält Pose, Encoder und Simulationszeit an, nicht die Netzwerkkommunikation.
+- TCP-Sensorabfragen und Snapshot-Broadcast funktionieren auch während Pause.
+- Reset und Szenenwechsel erhalten Pause und tatsächlichen Verbindungsstatus.
+- Disconnect stoppt die Motoren und setzt den Status auf idle.
+- Erneute Verbindung ist ohne Neustart möglich.
+- Kontrolliertes Herunterfahren mit aktiven TCP- und WebSocket-Verbindungen.
+- Keine verbleibenden Tasks, Sockets, Prozesse oder temporären Browserprofile.
+
+**7. Originales Steuerprogramm pendeln**
+
+Verwende das originale Steuerprogramm pendeln aus den Referenzunterlagen beziehungsweise meinem ursprünglichen Notebook.
+
+- Verwende die unveränderte Original-RobiAPI.
+- Wähle eine geeignete freie Szene.
+- Führe das tatsächliche Programm aus, nicht eine lediglich ähnlich implementierte Variante.
+- Prüfe Fahrtrichtung, Bewegungsablauf und Endposition.
+- Dokumentiere die verwendete Quelle und die tatsächlich ausgeführte Programmversion.
+- Falls Anpassungen am Start oder an der Notebook-Umgebung erforderlich sind, dokumentiere diese getrennt von der eigentlichen Steuerungslogik.
+- Prüfe den sichtbaren Bewegungsablauf in einem echten Browser.
+
+**8. Kombinierte Performance-Abnahme**
+
+Miss NFR-02, NFR-03, NFR-10 und NFR-11 erstmals gleichzeitig bei laufender Webapp.
+
+Verbindliche Bedingungen:
+- Physik 100 Hz.
+- Snapshot-Broadcast mit Sollfrequenz 30 Hz.
+- Mindestens ein tatsächlich empfangender Browser.
+- Ein TCP-Client mit laufenden Requests.
+- Simulation nicht pausiert.
+- Bewegung während des Tests.
+- Keine störenden verwaisten Testprozesse oder unbemerkte Fremdlast.
+
+Abnahmekriterien:
+- TCP-Median < 1 ms.
+- TCP-p99 < 5 ms.
+- Echtzeitabweichung < 1 %.
+- Durchschnittlich mindestens 25 empfangene Snapshot-Updates pro Sekunde.
+
+Miss insbesondere folgende Szenarien:
+- Freie Fahrt.
+- Mechanisch blockierter Robi.
+- Kontinuierliche Sensorabfragen.
+- Sensorabfragen ohne beziehungsweise mit geringer Cache-Trefferquote.
+- Gepipelinte TCP-Requests.
+- Zwei Browser.
+- Ein schneller und ein künstlich blockierter Browser.
+- Auf- und Abbau von Browser-Verbindungen während des Broadcasts.
+
+Unterscheide zwischen erzeugten, gesendeten, empfangenen und tatsächlich im Browser dargestellten Snapshots. Eine reine serverseitige Broadcast-Zählung genügt nicht für die Abnahme der Browser-Aktualisierungsrate.
+
+Dokumentiere Hardware, Betriebssystem, Python-Version, Browser-Version, Szene, Dauer, Request-Art und -Rate, CPU-Auslastung, Cache-Hit-Rate, TCP-Latenzen, Simulationszeit, verworfene Zeit, Loop-Abstände und Snapshot-Raten.
+
+Führe ausreichend lange, wiederholte Messungen durch.
+
+**9. Performance-Optimierungen**
+
+Führe zuerst Messungen mit der bestehenden Implementierung durch.
+
+Die in collision_model.md dokumentierten Optimierungskandidaten K-1 bis K-4 werden nur umgesetzt, wenn die Messungen einen entsprechenden Bedarf zeigen.
+
+Keine vorsorglichen Änderungen am funktionierenden Kollisionsalgorithmus.
+
+Insbesondere keine Änderung der Kontaktgenauigkeit, Physikfrequenz, Sensoranzahl oder Sensorreichweite, nur um die Performance-Abnahme zu bestehen.
+
+Wenn Optimierungen notwendig werden, dokumentiere Ursache, Vorher-Nachher-Messungen und fachliche Regressionstests.
+
+F-20 ist bereits behoben und muss nicht erneut implementiert werden.
+
+**10. Tests und Abschluss**
+
+Stelle zunächst die Problemzerlegung, den Runtime-Lebenszyklus und das Broadcast-Konzept vor.
+
+Implementiere bottom-up gemäss CLAUDE.md.
+
+Ergänze Doctests für reine Business-Logik und Integrationstests für den kombinierten Betrieb. Verwende zuverlässige Timeouts, damit fehlerhafte Tests nicht hängen.
+
+Führe sämtliche Tests mit pytest und pytest . aus, einschliesslich aller Original-RobiAPI-Kompatibilitätstests.
+
+Führe gezielte Mutationsproben für die neuen Komponenten durch. Prüfe die vollständige Wiederherstellung der Dateien und die Ressourcenfreigabe.
+
+Aktualisiere performance.md, architecture.md, architecture_decisions.md, requirements.md, implementation_plan.md, review_findings.md und test_strategy.md entsprechend den tatsächlichen Ergebnissen.
+
+Führe die Integritätsprüfung des Prompt-Tagebuchs aus.
+
+Beende vor dem abschliessenden Funktionstest den bisherigen M9-Webserver kontrolliert und starte den aktuellen M10-Stand neu.
+
+Lasse nach erfolgreicher Umsetzung den neuen Webserver unter http://127.0.0.1:8000/ mit aktivem TCP-Server auf Port 3000 laufen.
+
+Erstelle eine kurze Anleitung, wie ich das originale Steuerprogramm pendeln starten und dessen Bewegung im Browser beobachten kann.
+
+M10 gilt erst als abgeschlossen, wenn die verbindlichen Abnahmekriterien tatsächlich erfüllt sind.
+
+Beginne noch nicht mit M11. Implementiere keine zusätzlichen Bedienpanels oder Drag-and-drop-Funktionen.
+
+Erstelle noch keinen Commit. Zuerst erfolgen die manuelle Abnahme und die Bewertung deiner Ergebnisse.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+M9 ist endgültig freigegeben. M10 umsetzen:
+- **Ein Startbefehl** für Weboberfläche, Echtzeit-Simulation (100 Hz) und
+  TCP-Server (Port 3000) mit **derselben** Simulation, ohne Threads und ohne
+  zweite Schleife. Port und Peer im Snapshot, Status `idle`/`in use`.
+- **Findings beheben:** F-15 (ein Worker), F-32 (Ressourcenfreigabe bei
+  Start/Stop, Fehler und Abbruch, Ausfall von Hintergrund-Tasks), F-33
+  (Restbruchteil im Akkumulator).
+- **Neue Findings** F-35 (JSON-Fehlerbehandlung) und F-36 (entfernte
+  Browser) dokumentieren, prüfen und beheben.
+- **Periodischer Broadcast** mit 30 Hz über den bestehenden Hub; gemeinsamen
+  Betrieb umfassend testen.
+- **Originales `pendeln`** unverändert ausführen und im echten Browser
+  prüfen.
+- **Kombinierte Performance-Abnahme** von NFR-02/03/10/11 mit echtem Browser
+  und TCP-Last in 8 Szenarien. K-1…K-4 nur bei Bedarf.
+- Mutationsproben, Dokumentation, Funktionstest, Server auf 8000/3000 laufen
+  lassen, Anleitung für `pendeln`.
+- Kein M11, kein Commit.
+
+### Umsetzung durch die KI
+
+Zuerst die Problemzerlegung (11 Teilprobleme), den Runtime-Lebenszyklus und
+das Broadcast-Konzept vorgestellt, dann bottom-up umgesetzt:
+
+1. **`realtime.py`** (rein):
+   - F-33: Der Bruchteil bleibt in `pending`.
+   - Neu `BroadcastSchedule`: Raster `start + k·period`, verpasste Takte
+     übersprungen und gezählt; zu frühes Aufwachen gilt als pünktlich.
+2. **`web/messages.py`** (F-35):
+   - Längengrenze 16 384 Zeichen.
+   - `parse_float` lehnt Überlauf (`1e400`) ab; Ziffern-Grenze und
+     `RecursionError` werden zu `MessageError`.
+   - Ping-ID nur `null`, Text ≤ 64, Ganzzahl ≤ ±2⁵³ oder endliche Zahl.
+3. **`web/hub.py`** (F-36):
+   - `Channel.gone` und `ClientHub.receive()`: liefert für entfernte Browser
+     `None`, bricht den wartenden Empfang ab; `is_connected`.
+   - Zähler: gesendet, ersetzt, Antworten, entfernt.
+4. **`tcp/server.py`:** `running`, `peer` (gesetzt beim Belegen, gelöscht
+   beim Freigeben, ohne `await`).
+5. **`runtime.py`:**
+   - `run_broadcast`, `BroadcastStats`, `LoopStats.long_gaps`.
+   - `Runtime` mit `spawn` für überwachte Tasks, done-Callback (Ausfall
+     einmal gemeldet, `failure`, `on_failure`) und `start()` mit Aufräumen
+     bei Fehler oder Abbruch.
+   - `stop()`/`_shutdown()` mit `finally`.
+   - `run_headless` liefert einen Exit-Code.
+6. **`config.py`:** `broadcast_hz = 30` (Konfiguration, keine Konstante).
+7. **`web/app.py`:**
+   - `lifespan_hook`, `app.state.snapshot_text`.
+   - Empfang über `hub.receive`; unerwartete Fehler einer Nachricht ergeben
+     `error` statt eines Abbruchs.
+8. **`app.py`** (Composition Root):
+   - Runtime mit derselben Simulation im `lifespan`, Broadcast über
+     `runtime.spawn`, `tcp_status` aus der Runtime.
+   - `with_runtime=False` für die M9-Vertragstests.
+   - Abschlussstatistik beim Beenden.
+9. **`__main__.py`:**
+   - `uvicorn.Server` mit `workers=1` (F-15).
+   - Startmeldung erst nach dem Binden, mit den gebundenen Ports.
+   - Exit-Code 1 bei Startfehler oder Ausfall.
+   - `SystemExit` von uvicorn im Task abgefangen.
+10. **View:**
+    - `main.js` stellt pro `requestAnimationFrame` dar.
+    - `window.robiemu.stats` mit `received`, `rendered`, `replaced`.
+    - Fusszeile auf M10.
+11. **`pendeln`:**
+    - `tools/run_robi_program.py` führt die Notebook-Zelle `class Robi` aus
+      `references/Robi4/Robi/RobiV0_Abgabe.ipynb` unverändert aus.
+    - Vorher prüft es die SHA-256 von Notebook, RobiAPI, Verbindung und
+      Sanduhr.
+    - Startparameter sind nur Host, Port und `maxPendel`.
+    - Neue freie Szene `scenes/frei.json`.
+12. **Tests:**
+    - `test_combined.py` (15), `test_runtime_lifecycle.py` (14),
+      `test_realtime.py` (11), E2E `test_e2e_pendeln.py` (Marker `e2e`).
+    - M9-Tests auf `with_runtime=False` umgestellt.
+    - Neue F-35-Erwartung für `1e999`.
+    - `test_startup.py` mit `--tcp-port 0`, damit der Test nicht mit einem
+      laufenden Server auf 3000 kollidiert.
+13. **Messung:**
+    - `benchmarks/web_server.py` (Messpunkt `/bench/stats`) und
+      `benchmarks/combined_performance.py`: 9 Szenarien, echter Chromium,
+      TCP-Client als eigener Prozess.
+    - Zählt erzeugte, gesendete, empfangene und dargestellte Snapshots.
+14. **Dokumentation:** `performance.md` §3, `architecture.md` (§2.3, §2.4,
+    §3.3, §4, §4.1, §4.2, Verzeichnisse), `architecture_decisions.md`
+    (ADR-07, ADR-17, neu ADR-21), `requirements.md`, `implementation_plan.md`,
+    `review_findings.md` (F-15/32/33 behoben, Zehntes Review mit F-35/F-36),
+    `test_strategy.md` (§4.4, §6), `README.md` (Start, Anleitung `pendeln`).
+15. **Funktionstest:**
+    - M9-Server (PID 1537482) vor den Messungen mit SIGTERM beendet.
+    - M10 gestartet: `python -m robiemu --scene scenes/frei.json`, PID
+      2378034, Port 8000/3000.
+    - `pendeln(1)` mit Chromium beobachtet, danach Simulation zurückgesetzt.
+      Der Server läuft weiter.
+
+### Betroffene Dateien
+
+- Code: `src/robiemu/realtime.py`, `runtime.py`, `config.py`, `app.py`,
+  `__main__.py`, `controller/tcp/server.py`, `controller/web/app.py`,
+  `controller/web/hub.py`, `controller/web/messages.py`,
+  `view/static/js/main.js`, `view/static/index.html`
+- Neu: `tools/run_robi_program.py`, `scenes/frei.json`,
+  `benchmarks/web_server.py`, `benchmarks/combined_performance.py`,
+  `benchmarks/results/m10_run1.json`, `m10_run2.json`
+- Tests neu: `tests/integration/test_combined.py`,
+  `test_runtime_lifecycle.py`, `test_e2e_pendeln.py`,
+  `tests/unit/test_realtime.py`
+- Tests geändert: `test_web_app.py`, `test_browser_view.py`,
+  `test_startup.py`, `cdp.py`
+- Docs: `README.md`, `docs/performance.md`, `architecture.md`,
+  `architecture_decisions.md`, `requirements.md`, `implementation_plan.md`,
+  `review_findings.md`, `test_strategy.md`, `prompt_diary.md`
+
+### Tests und Testergebnisse
+
+Alle Werte stammen aus tatsächlich ausgeführten Läufen.
+
+| Prüfung | Ergebnis |
+|---|---|
+| `pytest` (Endstand, nach letzter Änderung an `cdp.py`) | **999 passed**, 1 deselected (e2e), 1 warning (FastAPI/OpenTelemetry), 0 skipped, 59,2 s |
+| `pytest .` | **999 passed**, 1 deselected, 1 warning, 0 skipped, 53,7 s |
+| Stabilität | Zuvor 3 × `pytest` hintereinander: je 999 passed |
+| `pytest -m e2e` (Original-`pendeln`, Chromium) | 1 passed, 20,7 s |
+| Original-RobiAPI, TCP, Headless und gemeinsamer Betrieb | `test_reference_files`, `test_tcp_server`, `test_headless`, `test_combined`: 72 passed, 0 skipped |
+| `--verify` | `OK` |
+| Mutationen M10 | **20/20 erkannt**, keine durch Hänger. Alle Dateien per SHA-256 wiederhergestellt, `git status` vorher und nachher gleich. M1–M17, M19, M20 normale Tests, M18 über den E2E-Test. |
+| F-36 experimentell | Mit altem, ungesperrtem Empfang setzt ein bereits entfernter Browser `paused = True` (Test schlägt fehl). Datei danach wiederhergestellt (`cmp`). |
+| F-35 nachgestellt (Stand `f612ca8`) | `1e400` als Ping-ID → `inf` → `encode`-Fehler; 5000 Ziffern → `ValueError`; 100 000-fache Verschachtelung → `RecursionError` |
+| Prozesse/Reste | Nach den Läufen keine Test-, Chromium-, Mess- oder Programmprozesse; `/tmp/org.chromium.Chromium.*` und `/tmp/robiemu-cdp-*`: 0, auch 5 s später |
+
+**Probelauf `pendeln(0)`** (freie Ports): Exit-Code 0 nach 9,1 s.
+Motoren 0 → 100 (bei 2,0 s) → 0 (4,0 s, x 0,7955) → −50 (5,0 s) → 0 und
+Trennen (9,0 s, x 0,600).
+
+**Kombinierte Abnahme** (performance.md §3), je 9 Szenarien à 20 s:
+
+| Grösse | Ergebnis (beide Läufe) |
+|---|---|
+| Median | 0,022–0,639 ms |
+| p99 | 0,106–2,382 ms |
+| Abweichung | ≤ 0,087 % |
+| Verworfene Zeit | 0 |
+| Dargestellt im Browser | 29,95–30,05 Snapshots/s |
+| Ergebnis | **Alle Kriterien erfüllt** |
+
+- **Lauf 1:** System 1,3 % ausgelastet.
+- **Lauf 2:** Fremdlast durch Firefox (≈ 1,4 Kerne), dokumentiert.
+- K-1…K-4 nicht nötig.
+
+**Abschliessender Funktionstest** am Server 8000/3000: `pendeln(1)`, beobachtet
+in Chromium 1440 × 900.
+- Programm: Exit-Code 0 nach 19,7 s.
+- Status: `idle` → `in use (127.0.0.1:54936)` → `idle`.
+- Angezeigte Pose: Auslenkung bis x 0,795 in beiden Zyklen, Ende bei x 0,600.
+- Browser: 29,99 Snapshots/s dargestellt, Konsole ohne Fehler.
+- Screenshots angesehen (Vorwärtsfahrt mit Motoren 100/100 und Ende).
+
+Die manuelle Abnahme durch den Benutzer steht noch aus.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+- **Versehentlicher Serverstart:** Am Ende eines Testbefehls stand
+  versehentlich ein `python -m robiemu --tcp-port 3000 &` (60-s-Timeout). Er
+  wurde sofort gefunden und mit SIGINT beendet. Ein anschliessendes `pkill -f`
+  traf auch die eigene Shell-Zeile; danach wurde gezielt über PIDs geprüft.
+- **`SystemExit` von uvicorn:** Der erste Abfangversuch mit `try/except` um
+  `await serving` wirkte nicht, weil asyncio `SystemExit` aus einem Task
+  direkt aus der Event-Loop wirft. Behoben mit dem Abfangen im Task selbst
+  (`_serve`).
+- **F-35-Doctest:** `MessageError` erbt von `ValueError`. Das neue
+  `except ValueError` verschluckte deshalb die eigenen Meldungen.
+  Annahme „5000-fache Verschachtelung → `RecursionError`“ war falsch: Python
+  3.12 dekodiert das, der Doctest zeigt jetzt das tatsächliche Verhalten.
+- **Testhilfen M10:**
+  - `getDistSensorValues()` der RobiAPI liefert `None`; die Werte liest man
+    mit `readSensor(i)`.
+  - „Neuester Snapshot“ war veraltet, weil der `websockets`-Client bei 16
+    Nachrichten aufhört zu lesen.
+  - Kleine Snapshots füllen Socket-Puffer zu langsam für den F-36-Test (jetzt
+    grosse Szene wie in M9).
+  - `connect()` ohne Kontextmanager löste DeprecationWarnings aus.
+- **Instabiler Browsertest:** Nach der Umstellung auf die Darstellung pro
+  Frame schlug ein M9-Browsertest in etwa 2 von 6 Läufen fehl. Er wartete
+  nur auf die erste von zwei Aktionen. Korrigiert, danach 10/10 grün.
+- **Liegengebliebenes Chromium-Profil:** Ein `robiemu-cdp-*`-Profil (nur
+  leerer Ordner `Default`) blieb nach den Gesamtläufen liegen; ein
+  Kindprozess legte ihn nach dem Löschen an. Behoben mit eigener
+  Prozessgruppe, `killpg` vor dem Löschen und kurzer Wiederholung.
+- **Unbelegte Aussagen im ersten Entwurf** (vor der Abgabe korrigiert):
+  - `review_findings` nannte F-36 als „bestätigt“, obwohl nur aus dem Code
+    abgeleitet. Danach experimentell nachgewiesen.
+  - `performance.md` enthielt „höchstens 1 von 10 000 Requests“ und einen
+    Zusammenhang der Ausreisser mit Loop-Abständen. Beides ist durch die
+    Rohdaten nicht belegt und wurde gestrichen.
+  - Der Implementierungsplan markierte M10 zuerst mit ✅, obwohl die
+    Benutzerabnahme aussteht.
+- **Commit aus Prompt 039:** Die Vorgabe „kein separater Commit“ für die
+  Einträge 037/038 kam, nachdem dieser Commit (`d9f1d1b`) schon auf
+  Wunsch aus Prompt 039 lokal erstellt war. Er ist nicht gepusht; das
+  Vorgehen ist offen (Rückfrage an den Benutzer).
+
+### Korrekturen und Erkenntnisse
+
+- Wer Programme startet, die selbst Unterprozesse oder Dateien anlegen
+  (Chromium), räumt die ganze Prozessgruppe ab und prüft auf Reste mit
+  Verzögerung, nicht nur unmittelbar danach.
+- Bei Bewegungstests auf eine Bedingung der **Simulationszeit** warten, nicht
+  auf „die nächste“ oder „die neueste“ Nachricht. Gegendruck im Client
+  verfälscht beides.
+- Messergebnisse gelten nur mit dokumentierter Fremdlast. Die aktuelle
+  CPU-Last (`top`, 2. Messung) zeigt sie, die Lebensdauer-CPU von `ps` nicht.
+  Ein zweiter Lauf unter Fremdlast ist als ungünstiger Fall wertvoll, wenn
+  er offen ausgewiesen wird.
+- Tests, die einen festen Port verwenden (`test_startup` mit 3000),
+  kollidieren mit einem laufenden Server. Deshalb überall Port 0.
+- Ein Hintergrund-Task braucht einen done-Callback, der das Ergebnis abholt.
+  Sonst bleibt ein Absturz unbemerkt, und die App läuft scheinbar weiter
+  (ADR-21).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 041 – Neustart von RobiEmu mit der freien Szene
+
+<!-- prompt-meta: {"number": 41, "sha256": "e8362ec521a50e18ca7cd30ceb093a59762eb78c3dbd677a1009ab009eb621e2", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T20:33:54+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 20:33:54 +0100
+
+### Originalprompt
+
+```text
+starten den robiemu neu mit scene scenes/frei, damit ich die bewegung sehen kann
+```
+
+### Ziel des Prompts
+
+RobiEmu mit `--scene scenes/frei.json` neu starten, damit der Benutzer die Bewegung von `pendeln` selbst im Browser beobachten kann.
+
+### Umsetzung durch die KI
+
+Der laufende Server (PID 2378034, bereits mit `scenes/frei.json`, Simulationszeit nach dem Funktionstest zurückgesetzt) wurde mit SIGTERM regulär beendet. Neu gestartet: `.venv/bin/python -m robiemu --scene scenes/frei.json`, losgelöst vom Terminal (`setsid nohup`). Danach den Zustand über den WebSocket geprüft. Keine Codeänderung.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (nur dieser Eintrag)
+
+### Tests und Testergebnisse
+
+Tatsächliche Ausgabe:
+
+```text
+alter Server beendet
+INFO:     Finished server process [2378034]
+RobiEmu läuft auf http://127.0.0.1:8000/ – TCP-Server 127.0.0.1:3000, Physik 100 Hz, Broadcast 30 Hz  (Beenden mit Ctrl+C)
+Szene: frei | Hindernisse: 0 | Pose: {'x': 0.6, 'y': 0.75, 'heading': 0.0} | Zeit: 0.07 | {'client_connected': False, 'tcp': {'host': '127.0.0.1', 'port': 3000, 'peer': None}}
+```
+
+Neuer Server: PID 2394861, lauscht auf 127.0.0.1:8000 und 127.0.0.1:3000.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Der vorherige Server lief bereits mit `scenes/frei.json`. Der Neustart gibt dem Benutzer einen frischen Zustand mit Simulationszeit 0.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 042 – Integritätsprüfung des Prompt-Tagebuchs
+
+<!-- prompt-meta: {"number": 42, "sha256": "aa35d6fa1d5803195a7201018b81073f2abbad4b9e759a76972e8a8ed21e09f0", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T20:38:07+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 20:38:07 +0100
+
+### Originalprompt
+
+```text
+--verify
+```
+
+### Ziel des Prompts
+
+Die Integritätsprüfung `python3 .claude/hooks/prompt_diary.py --verify` ausführen.
+
+### Umsetzung durch die KI
+
+Prüfung ausgeführt, bevor dieser Eintrag ergänzt wurde; nach dem Ergänzen erneut ausgeführt. Keine Code- oder Dokumentänderung ausser diesem Eintrag.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (nur dieser Eintrag)
+
+### Tests und Testergebnisse
+
+Tatsächliche Ausgabe vor dem Ergänzen dieses Eintrags:
+
+```text
+OK
+exit=0
+```
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Keine.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 043 – Manuelle Abnahme M10 durch den Benutzer, Abschlussprüfung, Commit und Push M10
+
+<!-- prompt-meta: {"number": 43, "sha256": "8ad437a77dacd895eb9c023456dc4801b30656bb4105a88387bba0ec44178d09", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T20:42:13+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 20:42:13 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+Ich habe M10 am 07.12.2026 persönlich getestet und verifiziert.
+
+Ich habe das originale Steuerprogramm pendeln ausgeführt und die Bewegung des Roboters im Browser beobachtet. Der Roboter hat korrekt gependelt.
+
+Die manuelle funktionale Abnahme von M10 ist damit erfolgreich abgeschlossen.
+
+Dokumentiere meine tatsächliche Abnahme im Prompt-Tagebuch und in test_strategy.md. Unterscheide weiterhin klar zwischen meiner persönlichen Verifikation und deinen automatisierten Testergebnissen. Ergänze keine manuellen Prüfergebnisse, die ich nicht ausdrücklich bestätigt habe.
+
+M10 wird auf Basis der vorliegenden Funktions-, Test- und Performance-Ergebnisse vorläufig freigegeben.
+
+**Git-Entscheidung**
+
+Der bereits vorhandene lokale Commit d9f1d1b (docs: update prompt diary) bleibt unverändert bestehen und wird zusammen mit M10 gepusht. Kein git reset, kein Amend und keine Wiederholung bereits erledigter Arbeiten.
+
+**Abschlussprüfung**
+
+- M10 im Implementierungsplan als abgeschlossen markieren.
+- Manuelle Benutzerabnahme dokumentieren.
+- F-15, F-32, F-33, F-35 und F-36 als behoben dokumentieren.
+- F-13, F-14 und F-25 bleiben für die vorgesehenen späteren Meilensteine offen.
+- Die kombinierten Performance-Ergebnisse und Messbedingungen bleiben vollständig dokumentiert.
+- Keine weiteren Performance-Optimierungen vornehmen.
+- pytest und pytest . müssen weiterhin je 999 bestandene Tests ergeben, sofern sich der Testumfang nicht begründet geändert hat.
+- Separaten E2E-Test mit pytest -m e2e erneut ausführen.
+- Alle Original-RobiAPI-Kompatibilitätstests tatsächlich ausführen.
+- Integritätsprüfung des Prompt-Tagebuchs durchführen.
+- Keine verwaisten Testprozesse, temporären Dateien, Chromium-Profile oder Referenzunterlagen committen.
+- Git-Status und Commit-Inhalt überprüfen.
+
+Erstelle anschliessend folgenden Commit:
+
+feat: integrate M10 realtime simulation, TCP server and WebSocket broadcast
+
+Pushe auf origin/main und teile mir den vollständigen Commit-Hash mit.
+
+Der aktuelle RobiEmu-Webserver soll weiterhin auf Port 8000 und der TCP-Server auf Port 3000 laufen.
+
+Beginne noch nicht mit M11. Zuerst erfolgt die unabhängige Codeprüfung von M10.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+- Die manuelle funktionale Abnahme von M10 durch den Benutzer dokumentieren,
+  getrennt von den KI-Ergebnissen und ohne nicht bestätigte Prüfpunkte.
+- M10 abschliessen und die Prüfliste abarbeiten.
+- Lokalen Commit `d9f1d1b` unverändert lassen; kein Reset und kein Amend.
+- Commit „feat: integrate M10 realtime simulation, TCP server and WebSocket
+  broadcast“ erstellen, auf origin/main pushen, den Hash melden.
+- Server auf 8000/3000 laufen lassen, M11 nicht beginnen.
+
+### Umsetzung durch die KI
+
+**Manuelle Abnahme durch den Benutzer (07.12.2026).** Das ist kein
+KI-generiertes Ergebnis. Der Benutzer hat das originale `pendeln` ausgeführt,
+die Bewegung im Browser beobachtet, und der Roboter hat korrekt gependelt.
+Die funktionale Abnahme ist laut Benutzer erfolgreich. Wortlaut im
+Originalprompt oben. Übernommen nach `test_strategy.md` §6.1, nur mit den
+ausdrücklich bestätigten Punkten.
+
+**Weitere Schritte:**
+- **Plan:** M10 ✅ mit Verweis auf die Benutzerabnahme. F-13 (M11) und F-14
+  (M13) standen nur in `review_findings.md`; sie sind jetzt auch im Plan bei
+  den vorgesehenen Meilensteinen eingetragen. F-25 war bei M11 bereits
+  vermerkt (ENV-12).
+- **Findings:** F-15, F-32, F-33, F-35 und F-36 sind in `review_findings.md`
+  als behoben dokumentiert (geprüft).
+- **Performance:** keine Änderung; `performance.md` §3 bleibt vollständig.
+- **Tests:** alle Läufe (siehe unten), Prüfung auf Reste und Prozesse,
+  Kontrolle der Messdaten auf persönliche Pfade, Prüfung von Git-Status und
+  Commit-Inhalt.
+- **Git:** Commit und Push zusammen mit dem bestehenden `d9f1d1b`. Den Hash
+  kann der Commit selbst nicht enthalten; er steht in der Antwort an den
+  Benutzer und im nächsten Eintrag.
+
+### Betroffene Dateien
+
+- `docs/implementation_plan.md` (M10 ✅, F-13/F-14 bei M11/M13)
+- `docs/test_strategy.md` (§6.1 manuelle Abnahme M10 durch den Benutzer)
+- `docs/prompt_diary.md` (dieser Eintrag)
+- Commit enthält zusätzlich alle bisher uncommitteten Dateien aus Prompt 040–042.
+
+### Tests und Testergebnisse
+
+**A. Manuelle Abnahme durch den Benutzer, 07.12.2026.** Das ist keine
+KI-Prüfung: `pendeln` ausgeführt, korrekt gependelt (siehe Originalprompt).
+
+**B. Von der KI ausgeführte Prüfungen** (tatsächliche Ergebnisse):
+
+| Prüfung | Ergebnis |
+|---|---|
+| `pytest` | **999 passed**, 1 deselected (e2e), 1 warning (FastAPI/OpenTelemetry), 0 skipped, 52,5 s |
+| `pytest .` | **999 passed**, 1 deselected, 1 warning, 0 skipped, 52,9 s |
+| `pytest -m e2e` (Original-`pendeln`, Chromium) | 1 passed, 20,7 s |
+| Original-RobiAPI, TCP, Headless und gemeinsamer Betrieb | 72 passed, 0 skipped; `RobiAPI.py` 61e7f45d…, `Verbindung.py` 9e79e1aa… unverändert |
+| `--verify` | `OK` |
+| Reste (3 s nach den Läufen) | `/tmp/org.chromium.Chromium.*` und `/tmp/robiemu-cdp-*`: 0. Keine Test-, Chromium-, Mess- oder Programmprozesse; nur der gewünschte Server (PID 2394861, 8000/3000). |
+| Commit-Inhalt | nur Quellen, Tests, Dokumentation, Messskripte, Messdaten M10, `scenes/frei.json`, `tools/run_robi_program.py`. `references/` ignoriert. Keine Notebooks, keine RobiAPI, keine Scratchpad-Dateien. Messdaten ohne persönliche Pfade. |
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine. Hinweis: F-13 und F-14 fehlten bisher im Implementierungsplan; sie
+waren nur in `review_findings.md` einem Meilenstein zugeordnet.
+
+### Korrekturen und Erkenntnisse
+
+- Offene Findings auch im Implementierungsplan beim Ziel-Meilenstein
+  eintragen, damit sie beim Start des Meilensteins nicht übersehen werden.
+- Benutzerabnahmen nur im bestätigten Umfang übernehmen (hier: Ausführung
+  von `pendeln` und korrekte Bewegung im Browser).
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)

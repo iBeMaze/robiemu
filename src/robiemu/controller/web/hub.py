@@ -12,6 +12,12 @@ Jeder Browser erhält einen eigenen :class:`Channel` mit eigenem Sender-Task:
   der Client-Menge). Den Snapshot erzeugt und kodiert der Aufrufer **einmal**.
 * Jeder Sendevorgang ist durch ``send_timeout`` begrenzt. Ein Browser, der
   nicht liest oder einen Fehler auslöst, wird entfernt und geschlossen.
+* Ein entfernter Browser löst nichts mehr aus (F-36): :meth:`ClientHub.receive`
+  liefert für ihn ``None``, auch wenn sein Empfang noch wartet oder gleichzeitig
+  eine Nachricht eintrifft. Damit enden Sender-, Empfangs- und Close-Task
+  spätestens nach ``send_timeout``.
+* Zähler (``snapshots_sent``, ``replies_sent``, ``snapshots_replaced``,
+  ``dropped``) machen die Zustellung messbar (NFR-10).
 
 Der Hub kennt weder FastAPI noch das Model: ``send``/``close`` sind beliebige
 Coroutinen-Funktionen (testbar ohne Netzwerk). Die Nachrichten sind bereits
@@ -25,9 +31,11 @@ import contextlib
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
 log = logging.getLogger("robiemu.web")
 
+T = TypeVar("T")
 Send = Callable[[str], Awaitable[None]]
 Close = Callable[[], Awaitable[None]]
 
@@ -68,7 +76,9 @@ class Channel:
         self.replies: deque[str] = deque()
         self.snapshot: str | None = None
         self.wake = asyncio.Event()
+        self.gone = asyncio.Event()          # gesetzt, sobald der Hub den Browser entfernt hat (F-36)
         self.task: asyncio.Task[None] | None = None
+        self.snapshots_sent = 0
 
     def next_message(self) -> str | None:
         """Nächste zu sendende Nachricht: zuerst Antworten in Reihenfolge, dann der neueste Snapshot.
@@ -123,6 +133,10 @@ class ClientHub:
         self.max_replies = max_replies
         self._channels: set[Channel] = set()
         self._closing: set[asyncio.Task[None]] = set()     # Referenzen halten (sonst ggf. vom GC entfernt)
+        self.snapshots_sent = 0          # Zähler über alle (auch getrennte) Browser
+        self.replies_sent = 0
+        self.snapshots_replaced = 0      # vor dem Senden durch einen neueren ersetzt (latest wins)
+        self.dropped = 0                 # wegen Timeout, Überlauf oder Fehler entfernt
 
     @property
     def clients(self) -> int:
@@ -148,6 +162,56 @@ class ClientHub:
         self._channels.add(channel)
         return channel
 
+    def is_connected(self, channel: Channel) -> bool:
+        """Gehört der Browser noch zum Hub? Nach dem Entfernen ist das endgültig ``False``.
+
+        >>> async def demo():
+        ...     async def nothing(*_): pass
+        ...     hub = ClientHub(); channel = hub.connect(nothing, nothing)
+        ...     before = hub.is_connected(channel); hub.disconnect(channel)
+        ...     return before, hub.is_connected(channel), channel.gone.is_set()
+        >>> asyncio.run(demo())
+        (True, False, True)
+        """
+        return channel in self._channels
+
+    async def receive(self, channel: Channel, receive: Callable[[], Awaitable[T]]) -> T | None:
+        """Wartet auf die nächste Nachricht des Browsers, solange er zum Hub gehört (F-36).
+
+        Liefert ``None``, sobald der Browser entfernt wurde, auch während
+        ``receive`` noch wartet (der wartende Empfang wird dann abgebrochen) oder
+        wenn Nachricht und Entfernen gleichzeitig eintreten. Fehler von
+        ``receive`` (z. B. Verbindungsabbruch) werden weitergereicht.
+
+        >>> async def demo():
+        ...     async def nothing(*_): pass
+        ...     async def forever(): await asyncio.sleep(3600)
+        ...     async def message(): return "aktion"
+        ...     hub = ClientHub(); channel = hub.connect(nothing, nothing)
+        ...     first = await hub.receive(channel, message)
+        ...     waiting = asyncio.create_task(hub.receive(channel, forever))
+        ...     await asyncio.sleep(0.01); hub._drop(channel)
+        ...     second = await asyncio.wait_for(waiting, 1)
+        ...     third = await hub.receive(channel, message)          # entfernt: nichts mehr annehmen
+        ...     await hub.close()
+        ...     return first, second, third
+        >>> asyncio.run(demo())
+        ('aktion', None, None)
+        """
+        if channel not in self._channels:
+            return None
+        receiving = asyncio.ensure_future(receive())
+        gone = asyncio.ensure_future(channel.gone.wait())
+        try:
+            await asyncio.wait((receiving, gone), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (receiving, gone):
+                task.cancel()
+            await asyncio.wait((receiving, gone))          # beide Hilfs-Tasks sind danach sicher beendet
+        if channel not in self._channels or receiving.cancelled():
+            return None
+        return receiving.result()
+
     def disconnect(self, channel: Channel) -> None:
         """Entfernt einen Browser und beendet seinen Sender-Task (idempotent, ohne ``await``).
 
@@ -161,6 +225,7 @@ class ClientHub:
         (0, True)
         """
         self._channels.discard(channel)
+        channel.gone.set()
         if channel.task is not None and channel.task is not asyncio.current_task():
             channel.task.cancel()
 
@@ -200,6 +265,8 @@ class ClientHub:
         """
         if channel not in self._channels:
             return
+        if channel.snapshot is not None:
+            self.snapshots_replaced += 1
         channel.snapshot = text
         channel.wake.set()
 
@@ -249,6 +316,8 @@ class ClientHub:
         >>> asyncio.run(demo())
         (0, [True])
         """
+        if channel in self._channels:
+            self.dropped += 1
         self.disconnect(channel)
         task = asyncio.create_task(self._close_quietly(channel), name=f"ws-close {channel.name}")
         self._closing.add(task)
@@ -285,8 +354,16 @@ class ClientHub:
             while True:
                 await channel.wake.wait()
                 channel.wake.clear()
-                while (text := channel.next_message()) is not None:
+                while True:
+                    is_reply = bool(channel.replies)
+                    if (text := channel.next_message()) is None:
+                        break
                     await asyncio.wait_for(channel.send(text), self.send_timeout)
+                    if is_reply:
+                        self.replies_sent += 1
+                    else:
+                        self.snapshots_sent += 1
+                        channel.snapshots_sent += 1
         except TimeoutError:
             log.warning("Browser %s liest nicht (Sende-Timeout %g s), Verbindung wird getrennt",
                         channel.name, self.send_timeout)

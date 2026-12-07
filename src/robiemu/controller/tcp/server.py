@@ -78,6 +78,7 @@ class TcpServer:
         self._handlers: set[asyncio.Task[None]] = set()
         self._server: asyncio.Server | None = None
         self._closing = False
+        self._peer: str | None = None
 
     # ------------------------------------------------------------------ Lebenszyklus
 
@@ -97,6 +98,16 @@ class TcpServer:
     def connected(self) -> bool:
         """Ist gerade ein Steuerprogramm verbunden?"""
         return self._slot.busy
+
+    @property
+    def running(self) -> bool:
+        """Nimmt der Server Verbindungen an (gestartet und nicht beim Herunterfahren)?"""
+        return self._server is not None and not self._closing
+
+    @property
+    def peer(self) -> str | None:
+        """Adresse ``host:port`` des verbundenen Steuerprogramms oder ``None`` (Metadaten für die View)."""
+        return self._peer
 
     async def close(self) -> None:
         """Beendet den Server kontrolliert: nicht mehr annehmen, Sitzungen beenden, warten.
@@ -138,6 +149,7 @@ class TcpServer:
             log.warning("Zweite Verbindung von %s abgewiesen (bereits verbunden)", peer)
             await self._close_writer(writer, abort=False)
             return
+        self._peer = _format_peer(peer)
         self._simulation.set_client_connected(True)
         log.info("Steuerprogramm verbunden: %s", peer)
         abort = False
@@ -155,6 +167,7 @@ class TcpServer:
             raise
         finally:
             if self._slot.release(token):              # ohne await: alte Sitzung berührt keine neue
+                self._peer = None
                 self._simulation.set_client_connected(False)   # Motorstopp + idle
             await self._close_writer(writer, abort=abort)
 
@@ -219,3 +232,15 @@ class TcpServer:
             writer.transport.abort()
         except OSError:
             pass                                        # Gegenstelle bereits weg
+
+
+def _format_peer(peer: object) -> str | None:
+    """``(host, port, …)`` aus ``getpeername`` → ``"host:port"``.
+
+    >>> _format_peer(("127.0.0.1", 50123)), _format_peer(("::1", 4, 0, 0)), _format_peer(None)
+    ('127.0.0.1:50123', '[::1]:4', None)
+    """
+    if not isinstance(peer, tuple) or len(peer) < 2:
+        return None
+    host, port = peer[0], peer[1]
+    return f"[{host}]:{port}" if ":" in str(host) else f"{host}:{port}"
