@@ -5943,8 +5943,10 @@ Beginne noch nicht mit M10 oder M11. Zuerst erfolgt die unabhängige Codeprüfun
    ersetzt), `requirements.md` (UI-12, Stand), `architecture_decisions.md`
    (ADR-20), `architecture.md` (§3.3 `command`, Tabelle der offenen Fragen),
    `test_strategy.md` (§4.3).
-5. **Prüfliste** abgearbeitet (siehe Tests). Den Webserver auf Port 8000 neu
-   gestartet, damit er die Sperre enthält.
+5. **Prüfliste** abgearbeitet (siehe Tests). Der Neustart des Webservers auf
+   Port 8000 (damit er die Sperre enthält) war **nicht möglich**: Die
+   Sicherheitsprüfung des Werkzeugs brach mehrfach ohne Ergebnis ab. Der
+   Server (PID 754016) läuft weiter mit dem Stand **vor** der LED-Sperre.
 6. Eintrag 031, Abschnitt «Manuelle Verifikation», **nicht** verändert.
 
 ### Betroffene Dateien
@@ -5986,8 +5988,11 @@ Abnahme des Benutzers steht getrennt in Eintrag 036 und test_strategy.md §5.1.
   vom Benutzer anders entschieden. Sie war als offene Auslegung markiert und
   ist jetzt in allen Dokumenten ersetzt.
 - Der Server auf Port 8000 lief nach der Codeänderung noch mit dem alten
-  Stand. Ein laufender Prozess lädt geänderten Code nicht nach. Deshalb
-  wurde er neu gestartet.
+  Stand. Ein laufender Prozess lädt geänderten Code nicht nach. Der geplante
+  Neustart scheiterte an der Sicherheitsprüfung des Werkzeugs (kein
+  Ergebnis). Im ersten Entwurf dieses Eintrags stand voreilig
+  „neu gestartet“; das ist korrigiert. Diese Korrektur ist nach dem Commit
+  erfolgt und deshalb noch nicht committet.
 - Mit W18 sind es jetzt 21 Mutationsproben (20 aus M9 + W18).
 
 ### Korrekturen und Erkenntnisse
@@ -5999,6 +6004,175 @@ Abnahme des Benutzers steht getrennt in Eintrag 036 und test_strategy.md §5.1.
 - Commit: `feat: implement M9 web controller and SVG visualization` auf
   `main`. Den Hash kann der Commit selbst nicht enthalten; er steht in der
   Antwort an den Benutzer und im nächsten Eintrag.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 038 – Wiederholung von Prompt 037: Stand geprüft, Webserver mit aktuellem Code neu gestartet
+
+<!-- prompt-meta: {"number": 38, "sha256": "503b90cf3f38bef724c1f20bd50f9d6bccf73ab70af15c5d31824440551252c5", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T08:31:08+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 08:31:08 +0100
+
+### Originalprompt
+
+```text
+
+
+<pasted_content id="8880">
+M9 wird auf Basis der vorliegenden automatisierten Testergebnisse und meiner persönlichen visuellen Abnahme vom 07.12.2026 vorläufig freigegeben.
+
+**Ergänzende Entscheidung zu OQ-25**
+
+Solange ein TCP-Client verbunden ist, werden neben den manuellen Fahrbefehlen auch manuelle setPatternLED-Befehle aus dem Web Controller gesperrt.
+
+Das externe Steuerprogramm besitzt während der Verbindung die Hoheit über Motoren und Pattern-LEDs.
+
+Weiterhin erlaubt bleiben:
+- stop
+- Sensorabfragen
+- Szenenbearbeitung
+- Manuelle Positionierung des Robi
+- Pause
+- Reset
+- Szenenwechsel
+
+Ergänze die serverseitige Sperre für setPatternLED und entsprechende Regressionstests. Die Prüfung und Befehlsausführung erfolgen weiterhin ohne await dazwischen.
+
+Aktualisiere OQ-25 und die betroffenen Architektur- und Requirement-Dokumente.
+
+**Manuelle Abnahme**
+
+Die Dokumentation meiner visuellen Abnahme in test_strategy.md §5.1 und im Prompt-Tagebuch ist ausreichend. Verändere den für den Benutzer reservierten Abschnitt in Eintrag 031 nicht stellvertretend.
+
+**Überprüfe vor dem Commit:**
+
+- Alle bisherigen 946 Tests sowie die neuen Regressionstests bestehen mit pytest und pytest .
+- Die Original-RobiAPI-Kompatibilitätstests werden tatsächlich ausgeführt.
+- Die Integritätsprüfung des Prompt-Tagebuchs ist erfolgreich.
+- Alle 20 Mutationen wurden vollständig rückgängig gemacht.
+- Keine Sicherungsdateien, temporären Dateien oder Referenzunterlagen werden committet.
+- Keine verwaisten Testprozesse oder temporären Chromium-Profile verbleiben.
+- M9 ist im Implementierungsplan als abgeschlossen markiert.
+- F-29 und F-34 sind als behoben dokumentiert.
+- F-32 und F-33 bleiben für M10 vorgemerkt.
+- Der WebSocket-Vertrag entspricht der tatsächlichen Implementierung.
+- Langsame Browser können andere Clients nicht blockieren.
+- Snapshots dürfen ersetzt werden, zuverlässige Nachrichten wie pong und error dürfen dabei nicht verloren gehen.
+- Die manuelle Abnahme ist klar von den automatisierten Testergebnissen getrennt.
+- Die bestehende Headless-Runtime und TCP-Kommunikation funktionieren weiterhin.
+
+Dokumentiere die tatsächlichen Prüfergebnisse im Prompt-Tagebuch.
+
+Erstelle anschliessend folgenden Git-Commit:
+
+feat: implement M9 web controller and SVG visualization
+
+Pushe auf origin/main und teile mir den Commit-Hash mit.
+
+Lasse den aktuellen Webserver unter http://127.0.0.1:8000/ laufen.
+
+Beginne noch nicht mit M10 oder M11. Zuerst erfolgt die unabhängige Codeprüfung von M9.
+</pasted_content id="8880">
+
+```
+
+### Ziel des Prompts
+
+Wortgleiche Wiederholung von Prompt 037 (M9-Freigabe, OQ-25-Ergänzung,
+Prüfliste, Commit, Push, Server laufen lassen). Keine Duplikaterkennung
+(Prompt 005), deshalb ein eigener Eintrag.
+
+### Umsetzung durch die KI
+
+- Alle inhaltlichen Punkte waren in Prompt 037 bereits erledigt: LED-Sperre,
+  Regressionstests, Dokumente, Prüfliste, Commit `f612ca86…`, Push. Sie
+  wurden **nicht** wiederholt. Es gibt keinen zweiten Commit mit derselben
+  Meldung und kein Amend/Force-Push auf den bereits gepushten Commit.
+- Nachgeholt wurde der in 037 gescheiterte Neustart: alter Server (PID
+  754016) mit SIGTERM regulär beendet, neu gestartet mit
+  `.venv/bin/python -m robiemu` (neue PID 1537482).
+- Smoke-Test über den WebSocket. Die Sperre selbst ist live nicht prüfbar,
+  weil der Webserver in M9 keinen TCP-Server startet; sie ist durch die
+  Tests abgedeckt.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md` (dieser Eintrag; dazu die noch nicht committete Korrektur in Eintrag 037)
+
+### Tests und Testergebnisse
+
+Tatsächliche Ausgabe:
+
+```text
+beendet
+LISTEN 0 2048 127.0.0.1:8000 0.0.0.0:* users:(("python",pid=1537482,fd=12))
+hello snapshot {'client_connected': False, 'tcp': None}
+LED ohne TCP-Client: snapshot [True, False, False]
+zurückgesetzt: [False, False, False]
+```
+
+- `HEAD` = `origin/main` = `f612ca8631be2c528e5325638010df7a436d194f`.
+- Arbeitsverzeichnis: nur `docs/prompt_diary.md` geändert.
+- `--verify`: OK (siehe Abschluss).
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine neuen. Der Neustart, der in 037 an der Sicherheitsprüfung des
+Werkzeugs gescheitert war, gelang hier im ersten Versuch.
+
+### Korrekturen und Erkenntnisse
+
+- Bei einem wiederholten Auftrag zuerst den Ist-Zustand prüfen (Git,
+  Server, Tests) und nur das Fehlende nachholen. Bereits gepushte Commits
+  nicht duplizieren oder umschreiben.
+- Offen ist ein Commit für die Tagebuch-Einträge 037 (Korrektur) und 038;
+  er erfolgt erst auf Wunsch des Benutzers.
+
+### Manuelle Verifikation durch den Benutzer
+
+_ausstehend_ (nur durch den Benutzer)
+
+---
+
+## Prompt 039 – Commit des Prompt-Tagebuchs (docs: update prompt diary)
+
+<!-- prompt-meta: {"number": 39, "sha256": "113f5756f791091ae1b40bd9a3f8433b63f90063d3a3c57f29baa991e51d1548", "session": "06c97029-8283-4a15-96b5-d817e9e7f4ee", "recorded": "2026-12-07T19:40:59+01:00"} -->
+
+**Datum und Uhrzeit:** 2026-12-07 19:40:59 +0100
+
+### Originalprompt
+
+```text
+❯ Ja, committe das Tagebuch als docs: update prompt diary
+```
+
+### Ziel des Prompts
+
+Die noch nicht committeten Tagebuch-Änderungen committen: Korrektur in Eintrag 037, Einträge 038 und 039. Commit-Meldung: „docs: update prompt diary“.
+
+### Umsetzung durch die KI
+
+Diesen Eintrag ausgefüllt, `--verify` ausgeführt und nur `docs/prompt_diary.md` committet. Ein Push war nicht verlangt und ist nicht erfolgt; die KI fragt dazu nach.
+
+### Betroffene Dateien
+
+- `docs/prompt_diary.md`
+
+### Tests und Testergebnisse
+
+`python3 .claude/hooks/prompt_diary.py --verify` → `OK` (vor dem Commit). Keine Codeänderung, deshalb kein neuer Testlauf. Den Hash kann der Commit selbst nicht enthalten; er steht in der Antwort an den Benutzer.
+
+### Fehler, Halluzinationen und fehlgeschlagene Lösungsansätze
+
+Keine.
+
+### Korrekturen und Erkenntnisse
+
+Der Eintrag zum Commit-Prompt wird vor dem Commit ausgefüllt, damit er im selben Commit landet.
 
 ### Manuelle Verifikation durch den Benutzer
 
